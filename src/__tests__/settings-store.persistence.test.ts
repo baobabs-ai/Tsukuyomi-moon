@@ -117,6 +117,26 @@ describe('settings store persistence (taskDefaultModels)', () => {
     expect(settingsStore.settings.memoryInjection?.enableSemantic).toBe(false);
     expect(pauseSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('translationWorkflowMode 默认 fast，且 importSettings() 校验合法值并忽略非法值', async () => {
+    const settingsStore = useSettingsStore();
+    expect(settingsStore.translationWorkflowMode).toBe('fast');
+
+    await settingsStore.setTranslationWorkflowMode('deep');
+    expect(settingsStore.translationWorkflowMode).toBe('deep');
+
+    await settingsStore.importSettings({
+      translationWorkflowMode: 'invalid-mode' as unknown as 'fast',
+      lastEdited: '2026-01-01T00:00:00.000Z' as unknown as Date,
+      taskDefaultModels: { translation: 'model-imported-1' },
+      proxySiteMapping: {},
+    });
+    expect(settingsStore.translationWorkflowMode).toBe('deep');
+    expect(settingsStore.settings.taskDefaultModels?.translation).toBe('model-imported-1');
+
+    await settingsStore.importSettings({ translationWorkflowMode: 'fast' });
+    expect(settingsStore.translationWorkflowMode).toBe('fast');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

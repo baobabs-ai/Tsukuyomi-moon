@@ -567,7 +567,22 @@ interface FirstChunkPromptParams {
   contextToolsReminder: string;
 }
 
-function buildFirstChunkPrompt(p: FirstChunkPromptParams): string {
+function buildFirstChunkPrompt(p: FirstChunkPromptParams, fastMode = false): string {
+  if (fastMode) {
+    return agentText('aiContext.fastFirst', {
+      task: p.taskLabel,
+      title:
+        p.chapterTitle && p.taskType === 'translation'
+          ? agentText('aiContext.fastTitleInstruction', { title: p.chapterTitle })
+          : '',
+      context: p.currentChunkContext,
+      index: p.chunkIndex + 1,
+      total: p.totalChunks,
+      count: p.paragraphCountNote,
+      text: p.chunkText,
+      maintenance: p.maintenanceReminder,
+    });
+  }
   return agentText('aiContext.first', {
     task: p.taskLabel,
     status: getCurrentStatusInfo(p.taskType, 'planning', false),
@@ -591,7 +606,19 @@ type SubsequentChunkPromptParams = Omit<
   'chapterTitle' | 'contextToolsReminder'
 >;
 
-function buildSubsequentChunkPrompt(p: SubsequentChunkPromptParams): string {
+function buildSubsequentChunkPrompt(p: SubsequentChunkPromptParams, fastMode = false): string {
+  if (fastMode) {
+    return agentText('aiContext.fastSubsequent', {
+      task: p.taskLabel,
+      index: p.chunkIndex + 1,
+      total: p.totalChunks,
+      context: p.currentChunkContext,
+      reference: p.currentChunkContext ? agentText('aiContext.reference') : '',
+      count: p.paragraphCountNote,
+      text: p.chunkText,
+      maintenance: p.maintenanceReminder,
+    });
+  }
   return agentText('aiContext.subsequent', {
     task: p.taskLabel,
     index: p.chunkIndex + 1,
@@ -621,6 +648,7 @@ function buildSubsequentChunkPrompt(p: SubsequentChunkPromptParams): string {
  * @param hasPreviousParagraphs 当前 chunk 的起始段落之前是否还有本章节的段落（可选）
  * @param firstParagraphId 当前 chunk 的第一个段落 ID（可选）
  * @param paragraphIds 当前 chunk 的段落 ID（可选，用于找出与前文同文的段落）
+ * @param fastMode 快速直译模式：跳过 planning 提示与上下文查询提示，保留只读术语/角色/记忆注入
  * @returns 独立的 chunk 提示
  */
 export async function buildIndependentChunkPrompt(
@@ -637,6 +665,7 @@ export async function buildIndependentChunkPrompt(
   firstParagraphId?: string,
   languages: ExecutionLanguages = captureExecutionLanguages('zh-CN'),
   paragraphIds?: readonly string[],
+  fastMode = false,
 ): Promise<string> {
   const taskLabel = taskPromptLabel(taskType);
 
@@ -658,32 +687,38 @@ export async function buildIndependentChunkPrompt(
   );
 
   if (chunkIndex === 0) {
-    return buildFirstChunkPrompt({
+    return buildFirstChunkPrompt(
+      {
+        taskType,
+        taskLabel,
+        chunkIndex,
+        totalChunks,
+        chapterTitle,
+        currentChunkContext,
+        startContextHint,
+        chunkText,
+        paragraphCountNote,
+        maintenanceReminder,
+        contextToolsReminder,
+      },
+      fastMode,
+    );
+  }
+
+  return buildSubsequentChunkPrompt(
+    {
       taskType,
       taskLabel,
       chunkIndex,
       totalChunks,
-      chapterTitle,
       currentChunkContext,
       startContextHint,
       chunkText,
       paragraphCountNote,
       maintenanceReminder,
-      contextToolsReminder,
-    });
-  }
-
-  return buildSubsequentChunkPrompt({
-    taskType,
-    taskLabel,
-    chunkIndex,
-    totalChunks,
-    currentChunkContext,
-    startContextHint,
-    chunkText,
-    paragraphCountNote,
-    maintenanceReminder,
-  });
+    },
+    fastMode,
+  );
 }
 
 /**

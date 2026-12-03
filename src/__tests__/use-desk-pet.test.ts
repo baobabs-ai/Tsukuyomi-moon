@@ -272,7 +272,7 @@ describe('useDeskPet：结果小结', () => {
     ai.activeTasks[0]!.outputContent = '妙！这里的月影是双关\n第二行';
     ai.activeTasks[0]!.status = 'end';
     await nextTick();
-    expect(pet.summary.value).toMatchObject({ kind: 'assistant', text: '月詠答好了' });
+    expect(pet.summary.value).toMatchObject({ kind: 'assistant', text: '咸鱼助手答好了' });
     expect(pet.summary.value?.detail).toBe('妙！这里的月影是双关');
     ui.openRightPanel();
     await nextTick();

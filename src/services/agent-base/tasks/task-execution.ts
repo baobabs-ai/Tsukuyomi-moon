@@ -81,3 +81,8 @@ export function readBookBrief(bookId: string): Promise<BookBrief | null> {
 export function isOriginalTextValidatedForBook(bookId: string): boolean {
   return getLibraryBook(bookId)?.enableOriginalTextValidation === true;
 }
+
+/** 当前应用设置的翻译工作流模式（fast = 快速直译；deep = 规划/翻译/复核智能体） */
+export function getTranslationWorkflowMode(): 'fast' | 'deep' | undefined {
+  return GlobalConfig.getAllSettingsSnapshot()?.translationWorkflowMode;
+}

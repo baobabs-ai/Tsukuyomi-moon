@@ -206,19 +206,20 @@ async function runSingleParagraphRound(
   };
 
   let result;
+  let streamedReasoning = false;
   try {
-    result = await ctx.service.generateText(
-      ctx.aiConfig,
-      request,
-      createTaskChunkForwarder({
-        aiProcessingStore: ctx.aiProcessingStore,
-        taskId: ctx.taskId,
-        finalSignal: ctx.finalSignal,
-        processingMessage: workingMessage(ctx),
-        uiLocale: ctx.languages.uiLocale,
-        ...(ctx.onChunk ? { onChunk: ctx.onChunk } : {}),
-      }),
-    );
+    const forwarder = createTaskChunkForwarder({
+      aiProcessingStore: ctx.aiProcessingStore,
+      taskId: ctx.taskId,
+      finalSignal: ctx.finalSignal,
+      processingMessage: workingMessage(ctx),
+      uiLocale: ctx.languages.uiLocale,
+      ...(ctx.onChunk ? { onChunk: ctx.onChunk } : {}),
+    });
+    result = await ctx.service.generateText(ctx.aiConfig, request, async (chunk) => {
+      if (chunk.reasoningContent) streamedReasoning = true;
+      await forwarder(chunk);
+    });
   } catch (error) {
     if (error instanceof AIEmptyResponseError) {
       console.log(`[${ctx.logLabel}] AI 返回空响应（预期行为：无文本输出）`);
@@ -227,7 +228,9 @@ async function runSingleParagraphRound(
     throw error;
   }
 
-  appendSingleParagraphReasoning(ctx, result.reasoningContent);
+  if (!streamedReasoning) {
+    appendSingleParagraphReasoning(ctx, result.reasoningContent);
+  }
 
   const text = result.text || '';
 

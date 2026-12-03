@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n';
 const { t: i18nT } = useI18n();
 import { APP_DISPLAY_VERSION } from 'src/constants/build-info';
 import { APP_NAME } from 'src/constants/app';
+import { PROJECT_REPO_URL } from 'src/utils/project-links';
 import AppFooterUpdateBadge from './AppFooterUpdateBadge.vue';
 
 // 只有桌面端暴露更新 API；Web 端不渲染徽标。
@@ -12,20 +13,20 @@ const updatesAvailable = Boolean(window.electronAPI?.updates);
 <template>
   <footer class="dsk-statusbar">
     <div class="dsk-statusbar-left">
-      <span class="dsk-statusbar-brand">{{ APP_NAME.en }} {{ APP_NAME.zh }}</span>
+      <span class="dsk-statusbar-brand">{{ APP_NAME.fullEn }}</span>
       <span class="dsk-statusbar-dot" aria-hidden="true" />
       <span class="dsk-statusbar-tagline">{{ APP_NAME.description.en }}</span>
     </div>
 
     <div class="dsk-statusbar-center">
-      <span class="dsk-statusbar-copy">© 2026 Tsukuyomi</span>
+      <span class="dsk-statusbar-copy">© 2026 Salted Fish Stories</span>
     </div>
 
     <div class="dsk-statusbar-right">
       <span class="dsk-statusbar-version">v{{ APP_DISPLAY_VERSION }}</span>
       <AppFooterUpdateBadge v-if="updatesAvailable" />
       <a
-        href="https://github.com/rozx/Tsukuyomi"
+        :href="PROJECT_REPO_URL"
         target="_blank"
         rel="noopener noreferrer"
         :aria-label="i18nT('libraryUi.github')"

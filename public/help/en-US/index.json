@@ -26,6 +26,15 @@
     }
   },
   {
+    "id": "faq",
+    "title": "FAQ",
+    "file": "faq.md",
+    "path": "help/en-US",
+    "category": "User guides",
+    "description": "Frequently asked questions: translation speed, Fast vs. Deep mode, Gemini Flash thinking level, storage, and reporting issues",
+    "categoryId": "guides"
+  },
+  {
     "id": "agent-mcp-guide",
     "title": "External Agent / MCP",
     "file": "agent-mcp-guide.md",

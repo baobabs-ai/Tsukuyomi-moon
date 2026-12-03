@@ -149,6 +149,8 @@ export default {
     polishChapter: 'Polish chapter',
     proofreadChapter: 'Proofread chapter',
     retranslate: 'Retranslate',
+    workflowModeFastToggle: 'Mode: Fast · Switch to Deep',
+    workflowModeDeepToggle: 'Mode: Deep · Switch to Fast',
     originalEdit: 'Edit original',
     translationMode: 'Translation mode',
     previewMode: 'Translation preview',

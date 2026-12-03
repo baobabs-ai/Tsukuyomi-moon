@@ -26,6 +26,15 @@
     }
   },
   {
+    "id": "faq",
+    "title": "常见问题（FAQ）",
+    "file": "faq.md",
+    "path": "help/zh-CN",
+    "category": "使用指南",
+    "description": "常见问题：翻译速度与第 1 章规划耗时、快速/深度模式切换、Gemini Flash 思考等级、数据存储与问题反馈",
+    "categoryId": "guides"
+  },
+  {
     "id": "agent-mcp-guide",
     "title": "外部 Agent / MCP 接入",
     "file": "agent-mcp-guide.md",

@@ -77,7 +77,7 @@ const syncChip = computed(() => {
     <div id="tablet-sysbar-leading" class="tst-leading" />
 
     <div class="tst-brand">
-      <span class="tst-brand-name">{{ APP_NAME.en }} {{ APP_NAME.zh }} · MOONLIT TRANSLATOR</span>
+      <span class="tst-brand-name">{{ APP_NAME.fullEn }}</span>
       <span class="tst-brand-version">v{{ APP_DISPLAY_VERSION }}</span>
     </div>
 

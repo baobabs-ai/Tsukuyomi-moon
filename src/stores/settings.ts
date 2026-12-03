@@ -16,6 +16,7 @@ import type {
   ImportResult,
   MemoryInjectionSettings,
   ProxySiteMappingEntry,
+  TranslationWorkflowMode,
 } from 'src/models/settings';
 import type { SyncConfig } from 'src/models/sync';
 import type { DesktopMcpStartConfig } from 'src/models/desktop-mcp';
@@ -24,6 +25,7 @@ import {
   DEFAULT_AGENT_MCP_SETTINGS,
   GENERAL_SETTINGS_TAB,
   isDeskPetEnabled,
+  isTranslationWorkflowMode,
 } from 'src/models/settings';
 import {
   TASK_QUEUE_MAX_CONCURRENT_DEFAULT,
@@ -87,6 +89,7 @@ const DEFAULT_MEMORY_INJECTION: MemoryInjectionSettings = {
 
 const DEFAULT_SETTINGS: AppSettings = {
   lastEdited: new Date(0), // 使用 epoch 时间，确保远程设置优先
+  translationWorkflowMode: 'fast',
   scraperConcurrencyLimit: 3,
   taskQueueMaxConcurrent: TASK_QUEUE_MAX_CONCURRENT_DEFAULT,
   taskDefaultModels: {},
@@ -206,6 +209,9 @@ function normalizeLoadedSettings(raw: unknown): AppSettings {
         : false,
     memoryInjection: mergedMemoryInjection,
     taskQueueMaxConcurrent: pickTaskQueueMaxConcurrent(settings.taskQueueMaxConcurrent),
+    translationWorkflowMode: isTranslationWorkflowMode(settings.translationWorkflowMode)
+      ? settings.translationWorkflowMode
+      : 'fast',
     agentMcp: normalizeAgentMcpSettings(
       (settings as { agentMcp?: Partial<AgentMcpSettings> }).agentMcp,
     ),
@@ -214,6 +220,91 @@ function normalizeLoadedSettings(raw: unknown): AppSettings {
   if (!isAppLocale(loadedSettings.uiLocale)) delete loadedSettings.uiLocale;
   removeEmptyApiKeys(loadedSettings);
   return loadedSettings;
+}
+
+function mergeImportedTaskModels(
+  currentSettings: AppSettings,
+  incomingSettings: Partial<AppSettings>,
+  mergedSettings: Partial<AppSettings>,
+): void {
+  if (incomingSettings.taskDefaultModels === undefined) return;
+  const current = normalizeTaskModelSettings(currentSettings);
+  const incoming = normalizeTaskModelSettings(incomingSettings);
+  mergedSettings.taskDefaultModels = {
+    ...current.taskDefaultModels,
+    ...incoming.taskDefaultModels,
+  };
+  mergedSettings.taskDefaultModelsUpdatedAt = {
+    ...current.taskDefaultModelsUpdatedAt,
+    ...incoming.taskDefaultModelsUpdatedAt,
+  };
+}
+
+function mergeImportedSettings(
+  currentSettings: AppSettings,
+  settings: Partial<AppSettings> & { syncs?: SyncConfig[] },
+): AppSettings {
+  const preservedLastEdited = settings.lastEdited
+    ? typeof settings.lastEdited === 'string'
+      ? new Date(settings.lastEdited)
+      : settings.lastEdited
+    : undefined;
+
+  const migratedProxySiteMapping =
+    settings.proxySiteMapping !== undefined
+      ? migrateProxySiteMapping(settings.proxySiteMapping)
+      : undefined;
+
+  const {
+    lastEdited: _removed,
+    proxySiteMapping: _proxyMapping,
+    syncs: _syncs,
+    tavilyApiKey: _tavilyKey,
+    firecrawlApiKey: _firecrawlKey,
+    apiKeysUpdatedAt: _keyTimes,
+    ...settingsWithoutSpecial
+  } = stripAgentMcpFromAppSettings(settings);
+
+  const currentKeys = normalizeApiKeySettings(currentSettings);
+  const incomingKeys = normalizeApiKeySettings(settings);
+  const mergedSettings: Partial<AppSettings> = {
+    ...settingsWithoutSpecial,
+    ...incomingKeys,
+    ...(currentKeys.apiKeysUpdatedAt || incomingKeys.apiKeysUpdatedAt
+      ? {
+          apiKeysUpdatedAt: {
+            ...currentKeys.apiKeysUpdatedAt,
+            ...incomingKeys.apiKeysUpdatedAt,
+          },
+        }
+      : {}),
+  };
+
+  if (!isAppLocale(mergedSettings.uiLocale)) delete mergedSettings.uiLocale;
+  if (!isTranslationWorkflowMode(mergedSettings.translationWorkflowMode)) {
+    delete mergedSettings.translationWorkflowMode;
+  }
+
+  mergeImportedTaskModels(currentSettings, settings, mergedSettings);
+
+  if (mergedSettings.memoryInjection && currentSettings.memoryInjection) {
+    mergedSettings.memoryInjection = {
+      ...mergedSettings.memoryInjection,
+      embeddingModelCached: currentSettings.memoryInjection.embeddingModelCached,
+    };
+  }
+
+  const finalSettings: AppSettings = {
+    ...currentSettings,
+    ...currentKeys,
+    ...mergedSettings,
+    lastEdited: preservedLastEdited || currentSettings.lastEdited,
+    ...(migratedProxySiteMapping !== undefined
+      ? { proxySiteMapping: migratedProxySiteMapping }
+      : {}),
+  };
+  removeEmptyApiKeys(finalSettings);
+  return finalSettings;
 }
 
 /**
@@ -459,6 +550,15 @@ export const useSettingsStore = defineStore('settings', {
      */
     taskQueueMaxConcurrent: (state): number => {
       return pickTaskQueueMaxConcurrent(state.settings.taskQueueMaxConcurrent);
+    },
+
+    /**
+     * 翻译工作流模式（fast = 快速直译；deep = 规划/翻译/复核智能体）
+     */
+    translationWorkflowMode: (state): TranslationWorkflowMode => {
+      return isTranslationWorkflowMode(state.settings.translationWorkflowMode)
+        ? state.settings.translationWorkflowMode
+        : 'fast';
     },
 
     /**
@@ -730,6 +830,14 @@ export const useSettingsStore = defineStore('settings', {
     },
 
     /**
+     * 设置翻译工作流模式（fast = 快速直译；deep = 规划/翻译/复核智能体）
+     */
+    async setTranslationWorkflowMode(mode: TranslationWorkflowMode): Promise<void> {
+      if (!isTranslationWorkflowMode(mode)) return;
+      await this.updateSettings({ translationWorkflowMode: mode });
+    },
+
+    /**
      * 设置任务的默认模型 ID
      */
     async setTaskDefaultModelId(
@@ -757,84 +865,7 @@ export const useSettingsStore = defineStore('settings', {
     async importSettings(settings: Partial<AppSettings> & { syncs?: SyncConfig[] }): Promise<void> {
       return serializeSettingsWrite(this, async () => {
         const previousEnableSemantic = this.settings.memoryInjection?.enableSemantic;
-
-        // 处理 lastEdited：如果导入的设置包含 lastEdited，转换为 Date 对象并保留它
-        let preservedLastEdited: Date | undefined;
-        if (settings.lastEdited) {
-          preservedLastEdited =
-            typeof settings.lastEdited === 'string'
-              ? new Date(settings.lastEdited)
-              : settings.lastEdited;
-        }
-
-        // 迁移 proxySiteMapping（如果存在）
-        let migratedProxySiteMapping: Record<string, ProxySiteMappingEntry> | undefined;
-        if (settings.proxySiteMapping !== undefined) {
-          migratedProxySiteMapping = migrateProxySiteMapping(settings.proxySiteMapping);
-        }
-
-        // 深度合并 taskDefaultModels，确保不会丢失本地配置
-        // 先移除 lastEdited、proxySiteMapping、syncs 与本机 agentMcp（经单一剥离入口移除）
-        const {
-          lastEdited: _removed,
-          proxySiteMapping: _proxyMapping,
-          syncs: _syncs,
-          tavilyApiKey: _tavilyKey,
-          firecrawlApiKey: _firecrawlKey,
-          apiKeysUpdatedAt: _keyTimes,
-          ...settingsWithoutSpecial
-        } = stripAgentMcpFromAppSettings(settings);
-        const mergedSettings: Partial<AppSettings> = {
-          ...settingsWithoutSpecial,
-        };
-        const currentKeys = normalizeApiKeySettings(this.settings);
-        const incomingKeys = normalizeApiKeySettings(settings);
-        Object.assign(mergedSettings, incomingKeys);
-        if (currentKeys.apiKeysUpdatedAt || incomingKeys.apiKeysUpdatedAt) {
-          mergedSettings.apiKeysUpdatedAt = {
-            ...currentKeys.apiKeysUpdatedAt,
-            ...incomingKeys.apiKeysUpdatedAt,
-          };
-        }
-        if (!isAppLocale(mergedSettings.uiLocale)) delete mergedSettings.uiLocale;
-
-        if (settings.taskDefaultModels !== undefined) {
-          // 如果远程有 taskDefaultModels，深度合并
-          const current = normalizeTaskModelSettings(this.settings);
-          const incoming = normalizeTaskModelSettings(settings);
-          mergedSettings.taskDefaultModels = {
-            ...current.taskDefaultModels,
-            ...incoming.taskDefaultModels,
-          };
-          mergedSettings.taskDefaultModelsUpdatedAt = {
-            ...current.taskDefaultModelsUpdatedAt,
-            ...incoming.taskDefaultModelsUpdatedAt,
-          };
-        }
-
-        // embeddingModelCached 是设备本地状态（浏览器是否缓存了模型文件），
-        // 同步时应保留本地值,避免远程覆盖导致误判
-        if (mergedSettings.memoryInjection && this.settings.memoryInjection) {
-          mergedSettings.memoryInjection = {
-            ...mergedSettings.memoryInjection,
-            embeddingModelCached: this.settings.memoryInjection.embeddingModelCached,
-          };
-        }
-
-        // 深度合并 taskDefaultModels
-        const finalSettings: AppSettings = {
-          ...this.settings,
-          ...currentKeys,
-          ...mergedSettings,
-          // 如果有保留的 lastEdited，使用它；否则保留本地的 lastEdited（同步操作不应该更新 lastEdited）
-          lastEdited: preservedLastEdited || this.settings.lastEdited,
-          // 使用迁移后的 proxySiteMapping
-          ...(migratedProxySiteMapping !== undefined
-            ? { proxySiteMapping: migratedProxySiteMapping }
-            : {}),
-        };
-        removeEmptyApiKeys(finalSettings);
-
+        const finalSettings = mergeImportedSettings(this.settings, settings);
         await saveSettingsToDB(finalSettings);
         this.settings = finalSettings;
         await applyMemoryInjectionSemanticSideEffect(

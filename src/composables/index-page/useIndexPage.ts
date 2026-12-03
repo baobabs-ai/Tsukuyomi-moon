@@ -104,7 +104,7 @@ function createIndexPageContext() {
       description = t('libraryUi.recentDescription', { greeting: g, title: book.title });
     }
     return {
-      eyebrow: `${g} · ${APP_NAME.en} ${APP_NAME.zh}`,
+      eyebrow: `${g} · ${APP_NAME.fullEn}`,
       title: running ? t('libraryUi.running') : t('libraryUi.welcome'),
       description,
       stats: [

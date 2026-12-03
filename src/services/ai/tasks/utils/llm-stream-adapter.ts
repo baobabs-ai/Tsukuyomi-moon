@@ -31,7 +31,7 @@ export interface LLMStreamAdapterOptions {
 
 export async function runLLMRequest(
   options: LLMStreamAdapterOptions,
-): Promise<{ result: TextGenerationResult; streamedText: string }> {
+): Promise<{ result: TextGenerationResult; streamedText: string; streamedReasoning: boolean }> {
   const {
     aiServiceConfig,
     request,
@@ -44,6 +44,7 @@ export async function runLLMRequest(
   } = options;
 
   let streamedText = '';
+  let streamedReasoning = false;
   const { controller: streamAbortController, cleanup: cleanupAbort } = createUnifiedAbortController(
     aiServiceConfig.signal,
   );
@@ -60,6 +61,9 @@ export async function runLLMRequest(
     (text) => {
       streamedText += text;
     },
+    () => {
+      streamedReasoning = true;
+    },
   );
 
   try {
@@ -73,7 +77,7 @@ export async function runLLMRequest(
       throw new Error(translateText(uiLocale, 'aiRun.emptyResult'));
     }
 
-    return { result, streamedText };
+    return { result, streamedText, streamedReasoning };
   } catch (error) {
     if (isCancelledError(error)) {
       throw error;
@@ -89,12 +93,16 @@ export async function runLLMRequest(
 function createWrappedStreamCallback(
   streamCallbackConfig: StreamCallbackConfig,
   onText: (text: string) => void,
+  onReasoning: () => void,
 ): TextGenerationStreamCallback {
   const baseCallback = createStreamCallback(streamCallbackConfig);
 
   return async (chunk) => {
     if (chunk.text) {
       onText(chunk.text);
+    }
+    if (chunk.reasoningContent) {
+      onReasoning();
     }
     return baseCallback(chunk);
   };

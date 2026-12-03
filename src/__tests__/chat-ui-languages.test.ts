@@ -40,13 +40,13 @@ describe('聊天输入栏固定文字随界面语言重绘', () => {
       readyPlaceholderKey: 'activityUi.chat.placeholderDesktop',
     });
     expect(composer.assistantStatusText.value).toBe('GPT · Online');
-    expect(composer.inputPlaceholder.value).toBe('Ask Tsukuyomi… (Shift+Enter for a new line)');
+    expect(composer.inputPlaceholder.value).toBe('Ask Salted Fish… (Shift+Enter for a new line)');
     expect(composer.sendButton.value.ariaLabel).toBe('Send');
 
     useSettingsStore().settings.uiLocale = 'zh-CN';
     await nextTick();
     expect(composer.assistantStatusText.value).toBe('GPT · 在线');
-    expect(composer.inputPlaceholder.value).toBe('请月詠相助… (Shift+Enter 换行)');
+    expect(composer.inputPlaceholder.value).toBe('问问咸鱼助手… (Shift+Enter 换行)');
     expect(composer.sendButton.value.ariaLabel).toBe('发送');
   });
 

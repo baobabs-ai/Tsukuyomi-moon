@@ -1,6 +1,6 @@
 export default {
   deskPetUi: {
-    label: 'Tsukuyomi desk companion',
+    label: 'Salted Fish desk companion',
     kinds: {
       thinking: 'Thinking',
       tool: 'Tool',
@@ -53,6 +53,6 @@ export default {
     previous: 'Previous task',
     next: 'Next task',
     openTaskCenter: 'Open task center',
-    openAssistant: 'Open the Tsukuyomi assistant',
+    openAssistant: 'Open the Salted Fish assistant',
   },
 };

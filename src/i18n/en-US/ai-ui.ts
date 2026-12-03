@@ -11,7 +11,7 @@ export default {
     loadingModels: 'Loading AI models…',
     loadingModelsDots: 'Loading AI models...',
     connectFirst: 'Connect your first model',
-    emptyHint: 'Let Tsukuyomi help translate, proofread and discuss the story.',
+    emptyHint: 'Let Salted Fish help translate, proofread and discuss the story.',
     supported: 'Supports OpenAI compatible services and Google Gemini',
     twoSteps: 'Get started in two steps',
     addConnection: 'Add a model connection',
@@ -134,6 +134,8 @@ export default {
     xhigh: 'Very high',
     thinkingHint:
       'Defaults to the model’s choice. Higher levels usually take more time and tokens. Available levels depend on the model; test to verify.',
+    geminiFlashThinkingHint:
+      'Tip: Gemini Flash enables extended thinking by default. Low or Off/lowest keeps chapter translation fast.',
     testAvailability: 'Test availability',
     testHint:
       'Send a short request using the current configuration. This may use a small amount of API quota.',

@@ -33,7 +33,7 @@ const panelFor = (value: string) => getSettingsPanelComponent(ctx.isElectron.val
 
       <nav class="st-tabs" role="tablist">
         <button
-          v-for="tab in ctx.tabs.value"
+          v-for="tab in ctx.coreTabs.value"
           :key="tab.value"
           role="tab"
           :aria-selected="ctx.activeTab.value === tab.value"
@@ -43,6 +43,35 @@ const panelFor = (value: string) => getSettingsPanelComponent(ctx.isElectron.val
         >
           {{ tab.label }}
         </button>
+
+        <button
+          v-if="ctx.advancedTabs.value.length > 0"
+          type="button"
+          class="st-tab st-tab-advanced-toggle"
+          :aria-expanded="ctx.showAdvanced.value"
+          @click="ctx.toggleAdvanced"
+        >
+          {{ t('settingsUi.page.advanced') }}
+          <i
+            class="pi"
+            :class="ctx.showAdvanced.value ? 'pi-chevron-left' : 'pi-chevron-right'"
+            aria-hidden="true"
+          />
+        </button>
+
+        <template v-if="ctx.showAdvanced.value">
+          <button
+            v-for="tab in ctx.advancedTabs.value"
+            :key="tab.value"
+            role="tab"
+            :aria-selected="ctx.activeTab.value === tab.value"
+            class="st-tab"
+            :class="{ 'st-tab-active': ctx.activeTab.value === tab.value }"
+            @click="ctx.handleTabChange(tab.value)"
+          >
+            {{ tab.label }}
+          </button>
+        </template>
       </nav>
 
       <div class="st-body">
@@ -183,6 +212,17 @@ const panelFor = (value: string) => getSettingsPanelComponent(ctx.isElectron.val
   color: var(--primary-200); /* token: primary */
   font-weight: 600;
   border-bottom-color: var(--tsukuyomi-300); /* token: tsukuyomi-300 */
+}
+
+.st-tab-advanced-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--moon-50-opacity-45, rgba(233, 237, 245, 0.45));
+}
+
+.st-tab-advanced-toggle .pi {
+  font-size: 10px;
 }
 
 .st-body {

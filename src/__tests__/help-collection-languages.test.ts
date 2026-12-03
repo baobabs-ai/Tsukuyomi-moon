@@ -22,9 +22,9 @@ function resources() {
 }
 describe('真实三语帮助集合', () => {
   for (const locale of ['zh-CN', 'zh-TW', 'en-US'] as AppLocale[]) {
-    it(`${locale}全部17篇同源全文与章节身份，AI读取不截断`, async () => {
+    it(`${locale}全部18篇同源全文与章节身份，AI读取不截断`, async () => {
       resources();
-      expect(guides).toHaveLength(17);
+      expect(guides).toHaveLength(18);
       const index = await HelpService.getIndex(locale);
       expect(index.map((d) => d.id)).toEqual(originalIndex.map((d) => d.id));
       for (const doc of guides) {
@@ -44,6 +44,7 @@ describe('真实三语帮助集合', () => {
   }
   for (const [locale, query, id] of [
     ['en-US', 'target language', 'front-page'],
+    ['en-US', 'Gemini Flash', 'faq'],
     ['zh-TW', '設定', 'settings-guide'],
   ] as const) {
     it(`${locale}真实索引关键词可查询`, async () => {

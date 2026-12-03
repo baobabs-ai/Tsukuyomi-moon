@@ -57,7 +57,8 @@ describe('正文任务提示词为简中单源，以参数指定目标与回复�
           await expect(
             run([paragraph(target)], useAIModelsStore().models[0]!, {
               languages: captureExecutionLanguages(uiLocale, target),
-            }),
+              ...(task === 'translation' ? { workflowMode: 'deep' as const } : {}),
+            } as never),
           ).rejects.toThrow('MODEL_REACHED');
           const system = requests[0]!.messages!.find((message) => message.role === 'system')!
             .content as string;

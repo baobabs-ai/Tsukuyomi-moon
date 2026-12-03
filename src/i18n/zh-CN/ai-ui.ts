@@ -11,7 +11,7 @@ export default {
     loadingModels: '正在加载 AI 模型…',
     loadingModelsDots: '正在加载 AI 模型...',
     connectFirst: '连接你的第一个模型',
-    emptyHint: '让月詠帮你翻译、校对，也聊聊书里的故事。',
+    emptyHint: '让咸鱼助手帮你翻译、校对，也聊聊书里的故事。',
     supported: '支持 OpenAI 兼容服务与 Google Gemini',
     twoSteps: '两步开始使用',
     addConnection: '添加模型连接',
@@ -129,6 +129,8 @@ export default {
     xhigh: '极高',
     thinkingHint:
       '默认由模型决定；较高等级通常增加耗时和 Token 消耗。可用等级取决于模型，可通过测试验证。',
+    geminiFlashThinkingHint:
+      '提示：Gemini Flash 默认会开启深度思考，设置为「低」或「关闭 / 最低」可显著加快章节翻译速度。',
     testAvailability: '测试可用性',
     testHint: '使用当前配置发送一条简短请求，可能产生少量 API 用量。',
     modelInfo: '模型资料',

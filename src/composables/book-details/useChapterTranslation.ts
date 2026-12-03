@@ -36,6 +36,26 @@ import type { MessageKey } from 'src/i18n/types';
 import { LocalizedError, localizedErrorMessage } from 'src/utils/localized-error';
 import { CodedLocalizedError } from 'src/utils/coded-localized-error';
 
+type WorkflowModeSettingsLike = {
+  uiLocale: AppLocale;
+  translationWorkflowMode: 'fast' | 'deep';
+  setTranslationWorkflowMode: (mode: 'fast' | 'deep') => Promise<void>;
+};
+
+export function buildWorkflowModeMenuItem(settingsStore: WorkflowModeSettingsLike): MenuItem {
+  const isFast = settingsStore.translationWorkflowMode === 'fast';
+  return {
+    label: translateText(
+      settingsStore.uiLocale,
+      isFast ? 'readerUi.workflowModeFastToggle' : 'readerUi.workflowModeDeepToggle',
+    ),
+    icon: isFast ? 'pi pi-bolt' : 'pi pi-sparkles',
+    command: () => {
+      void settingsStore.setTranslationWorkflowMode(isFast ? 'deep' : 'fast');
+    },
+  };
+}
+
 /** 章节任务种类：决定反馈文案的资源 key */
 type ChapterTaskKind = 'translation' | 'polish' | 'proofreading';
 type ChapterTaskMessage =
@@ -776,6 +796,9 @@ export function useChapterTranslation(
         },
       });
     }
+
+    items.push({ separator: true });
+    items.push(buildWorkflowModeMenuItem(settingsStore));
 
     return items;
   });

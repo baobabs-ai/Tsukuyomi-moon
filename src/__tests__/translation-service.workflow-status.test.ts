@@ -155,7 +155,7 @@ describe('TranslationService - workflowStatus 重置', () => {
     vi.restoreAllMocks();
   });
 
-  test('后续 chunk 开始时 workflowStatus 重置为 planning', async () => {
+  test('深度模式下后续 chunk 开始时 workflowStatus 重置为 planning', async () => {
     await TranslationService.translate(paragraphs, model, {
       languages: captureExecutionLanguages('zh-CN'),
       aiProcessingStore: aiProcessingStore as any,
@@ -163,6 +163,7 @@ describe('TranslationService - workflowStatus 重置', () => {
       chapterId: 'chapter-1',
       chapterTitle: '标题',
       chunkSize: 100,
+      workflowMode: 'deep',
     });
 
     const planningCalls = (
@@ -178,6 +179,31 @@ describe('TranslationService - workflowStatus 重置', () => {
       expect(updates.message).toContain('正在翻译第');
     }
   });
+
+  test('默认快速模式下 chunk 开始时 workflowStatus 直接为 working', async () => {
+    await TranslationService.translate(paragraphs, model, {
+      languages: captureExecutionLanguages('zh-CN'),
+      aiProcessingStore: aiProcessingStore as any,
+      bookId: 'book-1',
+      chapterId: 'chapter-1',
+      chapterTitle: '标题',
+      chunkSize: 100,
+    });
+
+    const workingCalls = (
+      aiProcessingStore.updateTask.mock.calls as unknown as Array<
+        [unknown, { workflowStatus?: string; message?: string }]
+      >
+    ).filter((call) => call?.[1]?.workflowStatus === 'working');
+
+    expect(workingCalls.length).toBe(2);
+    for (const call of workingCalls) {
+      const updates = call?.[1];
+      expect(updates.workflowStatus).toBe('working');
+      expect(updates.message).toContain('正在翻译第');
+    }
+  });
+
   test('整章工具循环使用模型的思考等级', async () => {
     await TranslationService.translate(paragraphs, model, {
       languages: captureExecutionLanguages('zh-CN'),

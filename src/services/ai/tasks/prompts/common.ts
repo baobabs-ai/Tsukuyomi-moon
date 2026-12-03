@@ -65,41 +65,64 @@ export function getCurrentStatusInfo(
   });
 }
 
-/** 工具化输出协议，JSON 示例作为插值避免被消息编译器改写。 */
-export function getOutputFormatRules(
-  taskType: TaskType,
-  options?: {
-    includeChapterTitle?: boolean;
-    enableOriginalTextValidation?: boolean;
-    languages?: ExecutionLanguages;
-  },
-): string {
+interface OutputFormatRuleOptions {
+  includeChapterTitle?: boolean;
+  enableOriginalTextValidation?: boolean;
+  languages?: ExecutionLanguages;
+}
+
+function buildOutputFormatBase(taskType: TaskType, options?: OutputFormatRuleOptions) {
   const uiLocale = options?.languages?.uiLocale ?? 'zh-CN';
   const isTranslation = taskType === 'translation';
   const includeTitle = isTranslation && (options?.includeChapterTitle ?? true);
   const validateOriginal = options?.enableOriginalTextValidation === true;
-  const paragraphExample = JSON.stringify({
-    paragraph_id: 'xxx',
-    ...(validateOriginal ? { original_text_prefix: 'source' } : {}),
-    translated_text: '...',
-  });
+  return {
+    isTranslation,
+    includeTitle,
+    prefix: validateOriginal ? agentText('aiText.prefix') : '',
+    paragraphExample: JSON.stringify({
+      paragraph_id: 'xxx',
+      ...(validateOriginal ? { original_text_prefix: 'source' } : {}),
+      translated_text: '...',
+    }),
+    titleExample: JSON.stringify({ chapter_id: 'chapter-id', title_translation: '...' }),
+    dialogLanguage: aiLanguageName(uiLocale),
+  };
+}
+
+/** 工具化输出协议，JSON 示例作为插值避免被消息编译器改写。 */
+export function getOutputFormatRules(taskType: TaskType, options?: OutputFormatRuleOptions): string {
+  const base = buildOutputFormatBase(taskType, options);
   return agentText('aiText.output', {
     statusExample: JSON.stringify({ status: '...' }),
     max: MAX_TRANSLATION_BATCH_SIZE,
-    prefix: validateOriginal ? agentText('aiText.prefix') : '',
-    paragraphExample,
-    title: includeTitle
-      ? agentText('aiText.title', {
-          example: JSON.stringify({ chapter_id: 'chapter-id', title_translation: '...' }),
-        })
-      : '',
+    prefix: base.prefix,
+    paragraphExample: base.paragraphExample,
+    title: base.includeTitle ? agentText('aiText.title', { example: base.titleExample }) : '',
     flow: describeTaskFlow(taskType),
-    coverage: agentText(isTranslation ? 'aiText.coverage.translation' : 'aiText.coverage.changed'),
+    coverage: agentText(
+      base.isTranslation ? 'aiText.coverage.translation' : 'aiText.coverage.changed',
+    ),
     restriction: agentText('aiText.restriction', {
-      states: isTranslation ? 'working / review' : 'working',
+      states: base.isTranslation ? 'working / review' : 'working',
       max: MAX_TRANSLATION_BATCH_SIZE,
     }),
-    dialogLanguage: aiLanguageName(uiLocale),
+    dialogLanguage: base.dialogLanguage,
+  });
+}
+
+/** 快速直译模式的精简输出协议：无需状态切换或数据维护工具。 */
+export function getFastOutputFormatRules(
+  taskType: TaskType,
+  options?: OutputFormatRuleOptions,
+): string {
+  const base = buildOutputFormatBase(taskType, options);
+  return agentText('aiText.fastOutput', {
+    max: MAX_TRANSLATION_BATCH_SIZE,
+    prefix: base.prefix,
+    paragraphExample: base.paragraphExample,
+    title: base.includeTitle ? agentText('aiText.fastTitle', { example: base.titleExample }) : '',
+    dialogLanguage: base.dialogLanguage,
   });
 }
 

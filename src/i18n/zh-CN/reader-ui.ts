@@ -149,6 +149,8 @@ export default {
     polishChapter: '润色本章',
     proofreadChapter: '校对本章',
     retranslate: '重新翻译',
+    workflowModeFastToggle: '模式：快速直译 · 切换深度',
+    workflowModeDeepToggle: '模式：深度模式 · 切换快速',
     originalEdit: '原文编辑',
     translationMode: '翻译模式',
     previewMode: '译文预览',

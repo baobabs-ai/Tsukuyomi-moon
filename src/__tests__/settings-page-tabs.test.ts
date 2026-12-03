@@ -14,18 +14,33 @@ const labelFor = (isElectron: boolean, value: string) =>
   settingsTabsFor(isElectron).find((tab) => tab.value === value)?.label;
 
 describe('设置页标签列表', () => {
-  it('Web：含代理设置与网站映射，顺序固定', () => {
-    expect(settingsTabsFor(false).map((t) => t.label)).toEqual([
+  it('Web：核心 5 项在前、高级 5 项在后，含代理设置与网站映射', () => {
+    const tabs = settingsTabsFor(false);
+    expect(tabs.map((t) => t.label)).toEqual([
       '通用设置',
       'AI 模型',
-      '代理设置',
-      '网站映射',
-      'API Keys',
-      '同步设置',
-      '本地嵌入',
-      '爬虫设置',
+      '云端同步与存储',
       '导入/导出',
       '关于',
+      'API Keys',
+      '本地嵌入',
+      '爬虫设置',
+      '网站映射',
+      '代理设置',
+    ]);
+    expect(tabs.filter((t) => t.group === 'core').map((t) => t.label)).toEqual([
+      '通用设置',
+      'AI 模型',
+      '云端同步与存储',
+      '导入/导出',
+      '关于',
+    ]);
+    expect(tabs.filter((t) => t.group === 'advanced').map((t) => t.label)).toEqual([
+      'API Keys',
+      '本地嵌入',
+      '爬虫设置',
+      '网站映射',
+      '代理设置',
     ]);
   });
 
@@ -61,7 +76,7 @@ describe('设置页标签列表', () => {
 describe('已保存的标签序号在新增标签后仍指向同一逻辑标签', () => {
   const HISTORICAL: Record<number, string> = {
     0: 'AI 模型',
-    2: '同步设置',
+    2: '云端同步与存储',
     3: '爬虫设置',
     4: '导入/导出',
     6: 'API Keys',
@@ -155,18 +170,21 @@ describe('其他入口用 ?tab= 指定设置分区', () => {
     return { ctx, store, router, app, nextTick };
   }
 
-  it('带 ?tab=embedding 打开设置页时落在「本地嵌入」', async () => {
+  it('带 ?tab=embedding 打开设置页时落在「本地嵌入」并自动展开高级设置', async () => {
     const { ctx, app } = await mountSettings('/settings?tab=embedding');
     expect(labelFor(false, ctx.activeTab.value)).toBe('本地嵌入');
+    expect(ctx.showAdvanced.value).toBe(true);
     app.unmount();
   });
 
-  it('设置页已打开时再收到 ?tab=embedding 也会切过去', async () => {
+  it('设置页已打开时再收到 ?tab=embedding 也会切过去并展开高级设置', async () => {
     const { ctx, router, app, nextTick } = await mountSettings('/settings');
     expect(labelFor(false, ctx.activeTab.value)).toBe('通用设置');
+    expect(ctx.showAdvanced.value).toBe(false);
     await router.push('/settings?tab=embedding');
     await nextTick();
     expect(labelFor(false, ctx.activeTab.value)).toBe('本地嵌入');
+    expect(ctx.showAdvanced.value).toBe(true);
     app.unmount();
   });
 

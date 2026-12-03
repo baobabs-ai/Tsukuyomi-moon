@@ -11,7 +11,7 @@ import TabletNavRail from 'src/components/layout/TabletNavRail.vue';
 import AppSideMenu from 'src/components/layout/AppSideMenu.vue';
 import AboutSection from 'src/components/settings/AboutSection.vue';
 
-const ISSUE_NEW_PREFIX = 'https://github.com/rozx/Tsukuyomi/issues/new';
+const ISSUE_NEW_PREFIX = 'https://github.com/baobabs-ai/Tsukuyomi-moon/issues/new';
 
 function issueBody(url: string): string {
   return new URL(url).searchParams.get('body') ?? '';
@@ -19,8 +19,8 @@ function issueBody(url: string): string {
 
 describe('buildIssueReportUrl', () => {
   it('指向仓库的新建 issue 页面', () => {
-    expect(PROJECT_REPO_URL).toBe('https://github.com/rozx/Tsukuyomi');
-    expect(PROJECT_ISSUES_URL).toBe('https://github.com/rozx/Tsukuyomi/issues');
+    expect(PROJECT_REPO_URL).toBe('https://github.com/baobabs-ai/Tsukuyomi-moon');
+    expect(PROJECT_ISSUES_URL).toBe('https://github.com/baobabs-ai/Tsukuyomi-moon/issues');
     const url = buildIssueReportUrl({ version: '1.2.3', platform: 'Web' });
     expect(url.startsWith(`${ISSUE_NEW_PREFIX}?`)).toBe(true);
   });

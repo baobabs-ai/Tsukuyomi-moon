@@ -21,7 +21,7 @@ const onTopicClick = (topic: { doc: HelpDocument | undefined }) => {
       <section class="hld-hero">
         <img :src="ctx.logoPath" :alt="APP_NAME.full" class="hld-hero-logo" />
         <div class="hld-hero-copy">
-          <span class="hld-hero-eyebrow">{{ APP_NAME.en }} · {{ APP_NAME.zh }}</span>
+          <span class="hld-hero-eyebrow">{{ APP_NAME.fullEn }}</span>
           <h1 class="hld-hero-title">
             {{ t('helpUi.heroFirst') }}<span>{{ t('helpUi.heroSecond') }}</span>
           </h1>

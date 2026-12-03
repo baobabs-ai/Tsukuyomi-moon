@@ -213,6 +213,8 @@ export default {
       dbReadyDetail: '資料已可正常載入。',
     },
     settings: {
+      gistCollapseTitle: '自備備份（GitHub Gist）',
+      gistCollapseHint: '可選的進階同步方式，將資料同步到你的私人 GitHub Gist',
       loadRevisionsError: '載入修訂歷史時發生錯誤',
       loadRevisionError: '載入修訂版本詳情時發生錯誤',
       restoreUnknown: '恢復時發生未知錯誤',

@@ -143,7 +143,7 @@ const syncSecondaryLabel = computed<string | null>(() => {
       />
       <img :src="logoPath" :alt="APP_NAME.full" class="dsk-brand-logo" />
       <div v-if="!isPhone" class="dsk-brand-text">
-        <span class="dsk-brand-name">{{ APP_NAME.en }} {{ APP_NAME.zh }}</span>
+        <span class="dsk-brand-name">{{ APP_NAME.en }}</span>
         <span class="dsk-brand-desc">{{ APP_NAME.description.en }}</span>
       </div>
     </div>

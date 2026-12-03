@@ -45,7 +45,7 @@ const openHelp = () => {
     <div class="sys-brand">
       <img :src="logoPath" :alt="APP_NAME.full" />
       <div class="sys-brand-text">
-        <span class="sys-brand-name">{{ APP_NAME.en }} {{ APP_NAME.zh }}</span>
+        <span class="sys-brand-name">{{ APP_NAME.en }}</span>
         <span class="sys-brand-version">v{{ APP_DISPLAY_VERSION }}</span>
       </div>
     </div>

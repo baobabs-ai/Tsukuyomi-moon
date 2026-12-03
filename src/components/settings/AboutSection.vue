@@ -6,15 +6,16 @@ import SettingsSection from './form/SettingsSection.vue';
 import { APP_DISPLAY_VERSION } from 'src/constants/build-info';
 import { useI18n } from 'vue-i18n';
 import { useIssueReportUrl } from 'src/composables/useIssueReportUrl';
-import { PROJECT_REPO_URL } from 'src/utils/project-links';
+import { PROJECT_REPO_URL, READER_SITE_URL } from 'src/utils/project-links';
 
 const { t } = useI18n();
 
 const version = APP_DISPLAY_VERSION;
 const githubUrl = PROJECT_REPO_URL;
 const issueReportUrl = useIssueReportUrl();
-const authorUrl = 'https://github.com/rozx';
-const author = 'Rozx';
+const authorUrl = READER_SITE_URL;
+const author = 'Salted Fish Stories';
+const upstreamUrl = 'https://github.com/rozx/Tsukuyomi';
 </script>
 
 <template>
@@ -22,7 +23,7 @@ const author = 'Rozx';
     <SettingsSection>
       <div class="about-section">
         <AssistantAvatar :size="128" glowing class="about-avatar" />
-        <h2 class="about-title">月詠 · Tsukuyomi</h2>
+        <h2 class="about-title">Salted Fish Translator</h2>
         <p class="about-tagline">{{ t('settingsUi.about.tagline') }}</p>
         <p class="about-version">v{{ version }}</p>
         <DesktopUpdateSection />
@@ -31,7 +32,7 @@ const author = 'Rozx';
           <div class="about-meta-row">
             <span class="about-meta-label">{{ t('settingsUi.about.author') }}</span>
             <a class="about-meta-link" :href="authorUrl" target="_blank" rel="noopener noreferrer">
-              <i class="pi pi-user" aria-hidden="true" />
+              <i class="pi pi-globe" aria-hidden="true" />
               <span>{{ author }}</span>
               <i class="pi pi-external-link about-meta-extico" aria-hidden="true" />
             </a>
@@ -40,7 +41,7 @@ const author = 'Rozx';
             <span class="about-meta-label">{{ t('settingsUi.about.repository') }}</span>
             <a class="about-meta-link" :href="githubUrl" target="_blank" rel="noopener noreferrer">
               <i class="pi pi-github" aria-hidden="true" />
-              <span>github.com/rozx/Tsukuyomi</span>
+              <span>github.com/baobabs-ai/Tsukuyomi-moon</span>
               <i class="pi pi-external-link about-meta-extico" aria-hidden="true" />
             </a>
           </div>
@@ -66,6 +67,14 @@ const author = 'Rozx';
             <span>{{ t('settingsUi.about.starAction') }}</span>
           </a>
         </div>
+
+        <p class="about-credit">
+          {{ t('settingsUi.about.openSourceCreditPrefix') }}
+          <a class="about-credit-link" :href="upstreamUrl" target="_blank" rel="noopener noreferrer">
+            Tsukuyomi
+          </a>
+          {{ t('settingsUi.about.openSourceCreditSuffix') }}
+        </p>
       </div>
     </SettingsSection>
   </SettingsPanel>
@@ -223,5 +232,21 @@ const author = 'Rozx';
 
 .about-star-action .pi-star {
   font-size: 0.85rem;
+}
+
+.about-credit {
+  margin: 0.5rem 0 0;
+  font-size: 0.72rem;
+  color: var(--moon-50-opacity-45, rgba(233, 237, 245, 0.45));
+}
+
+.about-credit-link {
+  color: var(--moon-50-opacity-70);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.about-credit-link:hover {
+  color: var(--primary-200);
 }
 </style>
