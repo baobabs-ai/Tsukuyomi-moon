@@ -34,16 +34,23 @@ export default defineConfig({
       },
     },
     setupFiles: ['src/__tests__/vitest-setup.ts'],
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'worker/**/*.test.ts'],
     exclude: ['node_modules/**'],
     globals: false,
     coverage: {
       provider: 'istanbul',
       reporter: ['json', 'text-summary'],
       reportsDirectory: 'coverage',
-      // Electron 主进程的代码也有测试：不收集的话，质量检查只能按估计的覆盖率给它们打分
-      include: ['src/**/*.ts', 'src-electron/**/*.ts'],
-      exclude: ['src/**/*.test.ts', 'src/__tests__/**', 'src/auto-*.d.ts', 'src/**/*.d.ts'],
+      // Electron 主进程与 Cloudflare Worker 的代码也有测试：收集覆盖率供质量检查使用
+      include: ['src/**/*.ts', 'src-electron/**/*.ts', 'worker/**/*.ts'],
+      exclude: [
+        'src/**/*.test.ts',
+        'src/__tests__/**',
+        'worker/**/*.test.ts',
+        'worker/__tests__/**',
+        'src/auto-*.d.ts',
+        'src/**/*.d.ts',
+      ],
     },
   },
 });

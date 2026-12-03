@@ -119,8 +119,11 @@ export class ProxyService {
 
     // 仅在浏览器模式下使用 CORS 代理
     if (!isElectron()) {
-      // 使用用户设置中的代理 URL，回退到默认常量
-      const proxyUrlTemplate = GlobalConfig.getProxyUrl() || DEFAULT_CORS_PROXY_FOR_AI;
+      // 使用用户设置中的代理 URL，未配置时直接请求官方接口
+      const proxyUrlTemplate = (GlobalConfig.getProxyUrl() || DEFAULT_CORS_PROXY_FOR_AI).trim();
+      if (!proxyUrlTemplate) {
+        return originalUrl;
+      }
       const proxiedUrl = proxyUrlTemplate.replace('{url}', encodeURIComponent(originalUrl));
       return proxiedUrl;
     }

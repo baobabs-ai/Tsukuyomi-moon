@@ -1,9 +1,6 @@
 import { mapConcurrent } from 'src/utils/map-concurrent';
 import type { Octokit } from '@octokit/rest';
-import type { AIModel } from 'src/services/ai/types/ai-model';
-import type { Novel, CoverHistoryItem } from 'src/models/novel';
-import type { AppSettings } from 'src/models/settings';
-import type { Memory } from 'src/models/memory';
+import type { Novel } from 'src/models/novel';
 import type { SyncConfig } from 'src/models/sync';
 import {
   MANIFEST_FILE_NAME,
@@ -12,17 +9,11 @@ import {
   parseMemoriesEntryKey,
   parseNovelEntryKey,
   parseChapterGroupEntryKey,
-  novelEntryKey,
-  type ChapterGroupPayload,
   type GistManifest,
-  type ManifestDiff,
   type ManifestEntry,
-  type MemoriesPayload,
-  type MemoryTombstone,
 } from 'src/models/manifest';
 import {
   buildLocalManifest,
-  buildMemoriesPayload,
   diffManifests,
   manifestMatchesKnownState,
   filenameToEntryKey,
@@ -44,6 +35,26 @@ import {
   LEGACY_FILE_INDEX_FORMAT,
 } from './gist-file-snapshot';
 import { isPublicHttpUrl } from './proxy-url-policy';
+import { canonicalStringify } from 'src/utils/canonical-json';
+import { hashJson } from 'src/utils/content-hash';
+import {
+  assembleChapterGroups,
+  missingLocalChapterGroups,
+  splitBookForSync,
+} from './sync-chapter-layout';
+import {
+  buildDeletedEntries,
+  buildKnownAsManifest,
+  collectEntriesToRead,
+  compressSyncJson,
+  deserializeParsedEntry,
+  extractRemoteTombstoneMap,
+  getAggregateOrMemoryPayload,
+  parseMemoriesEnvelope,
+  parseStoredSyncJson,
+  type SyncEntryValue,
+  type SyncUploadPayload,
+} from './sync-entry-codec';
 
 type SyncProgress = (progress: { current: number; total: number; message: string }) => void;
 
@@ -64,17 +75,6 @@ function syncError(
 ): LocalizedError {
   return new LocalizedError(code, key, values);
 }
-import { normalizeBookLanguages } from './localization/normalize';
-import { compressString, decompressString } from 'src/utils/compression';
-import { deserializeDates } from 'src/utils/serialize-dates';
-import { canonicalStringify } from 'src/utils/canonical-json';
-import { hashJson } from 'src/utils/content-hash';
-import {
-  assembleChapterGroups,
-  missingLocalChapterGroups,
-  splitBookForSync,
-  validateChapterGroup,
-} from './sync-chapter-layout';
 
 /**
  * 单文件大小上限（压缩后字节）。超出需要分块。GitHub 实际 1MB，留 100KB 余量。
@@ -142,33 +142,9 @@ function entryFileLayout(entryKey: string, schemaVersion = MANIFEST_SCHEMA_VERSI
 }
 
 /**
- * 压缩后的 Gist 文件体格式
- */
-interface CompressedWrapper {
-  format: 'gzip';
-  data: string;
-}
-
-/**
  * 要上传的数据 payload（全量本地状态，diff 计算在函数内完成）
  */
-export interface UploadPayload {
-  appSettings: AppSettings;
-  aiModels: AIModel[];
-  coverHistory: CoverHistoryItem[];
-  novels: Novel[]; // 已加载完整章节内容
-  memoriesByBook: Record<string, Memory[]>;
-  /**
-   * 单条 memory 的墓碑（按 bookId 分组），与 `memoriesByBook` 一同写入
-   * `memories:<bookId>` 的 envelope payload。空集合可省略。
-   */
-  memoryTombstonesByBook?: Record<string, MemoryTombstone[]>;
-  /**
-   * Manifest 级 collection 墓碑：entryKey -> deletedAt ISO。
-   * 支持 `novel:<id>` 与 `memories:<id>` 两种形式（v3+）。
-   */
-  tombstones?: Record<string, string>;
-}
+export type UploadPayload = SyncUploadPayload;
 
 /**
  * 增量上传结果
@@ -198,7 +174,9 @@ export type IncrementalDownloadResult =
       skipped: false;
       remoteETag: string;
       remoteUpdatedAt: string;
-      manifest: GistManifest | null; // null 表示远端缺少 manifest，触发迁移
+      manifest: GistManifest | null; // null 表示远端缺少 manifest（Gist 触发迁移；Cloud 首次同步标记 isInitialRemote）
+      /** 远端为空（Cloud 账号首次同步，无需迁移） */
+      isInitialRemote?: boolean;
       /** 需要迁移（远端无 manifest） */
       needsMigration?: boolean;
       needsSchemaUpgrade?: boolean;
@@ -233,67 +211,10 @@ export type IncrementalDownloadResult =
 
 /**
  * 条目值的判别式联合
- *
- * memories 条目从 v3 起以 envelope 形式上传/下载（`MemoriesPayload`），
- * 其中包含活动 memories 列表与单条删除墓碑。
  */
-export type EntryValue =
-  | { kind: 'settings'; value: AppSettings }
-  | { kind: 'ai-models'; value: AIModel[] }
-  | { kind: 'cover-history'; value: CoverHistoryItem[] }
-  | { kind: 'novel'; bookId: string; value: Novel; unchangedChapterIds?: string[] }
-  | { kind: 'chapters'; bookId: string; value: ChapterGroupPayload }
-  | { kind: 'memories'; bookId: string; value: MemoriesPayload };
+export type EntryValue = SyncEntryValue;
 
-/**
- * 将 JSON 字符串压缩并封装为 Gist 写入内容
- */
-async function compressForUpload(json: string): Promise<string> {
-  try {
-    const compressed = await compressString(json);
-    const wrapper: CompressedWrapper = { format: 'gzip', data: compressed };
-    return JSON.stringify(wrapper);
-  } catch (e) {
-    console.warn('[gist-sync-incremental] 压缩失败，使用未压缩格式', e);
-    return json;
-  }
-}
-
-/**
- * 解析从 Gist 读取的文件内容，自动处理 gzip 解压。
- */
-async function parseStoredContent(content: string): Promise<unknown> {
-  const parsed = JSON.parse(content);
-  if (
-    parsed &&
-    typeof parsed === 'object' &&
-    (parsed as CompressedWrapper).format === 'gzip' &&
-    (parsed as CompressedWrapper).data
-  ) {
-    const decompressed = await decompressString((parsed as CompressedWrapper).data);
-    return JSON.parse(decompressed);
-  }
-  return parsed;
-}
-
-/**
- * 把 `knownRemoteHashes` 包装成一个只有 hash 的伪 manifest，用于 `diffManifests` 的对照输入。
- * 被 download / upload 两处 diff 前置共用。
- */
-function buildKnownAsManifest(knownHashes: Record<string, string> | undefined): {
-  schemaVersion: typeof MANIFEST_SCHEMA_VERSION;
-  updatedAt: string;
-  entries: Record<string, ManifestEntry>;
-} {
-  const hashes = knownHashes ?? {};
-  return {
-    schemaVersion: MANIFEST_SCHEMA_VERSION,
-    updatedAt: '',
-    entries: Object.fromEntries(
-      Object.entries(hashes).map(([k, h]) => [k, { hash: h, lastEdited: '' } as ManifestEntry]),
-    ),
-  };
-}
+export { parseMemoriesEnvelope };
 
 /**
  * 按字节安全分块（不在多字节字符中间切断）
@@ -342,7 +263,7 @@ async function serializeEntry(
   // `hashJson` 计算哈希时使用的字节完全一致——否则一旦接收方读回 JSON
   // 时键顺序不同，就会无限触发空转上传
   const json = canonicalStringify(payload);
-  const compressed = await compressForUpload(json);
+  const compressed = await compressSyncJson(json);
 
   const files: Record<string, { content: string }> = {};
   const filenamesForCleanup: string[] = [];
@@ -397,7 +318,7 @@ async function readAndParseSingleFile(
 ): Promise<unknown> {
   const content = await readFile(filename, gistFiles, fetchRaw);
   if (content === null) return null;
-  return parseStoredContent(content);
+  return parseStoredSyncJson(content);
 }
 
 /**
@@ -481,7 +402,7 @@ async function readBookEntryContent(
   }
 
   if (combined === null) return null;
-  return parseStoredContent(combined);
+  return parseStoredSyncJson(combined);
 }
 
 /**
@@ -498,120 +419,25 @@ export async function deserializeEntry(
   fetchRaw: (url: string) => Promise<string>,
   schemaVersion = MANIFEST_SCHEMA_VERSION,
 ): Promise<EntryValue | null> {
-  if (entryKey === ENTRY_KEYS.SETTINGS) {
-    const raw = await readAndParseSingleFile(
-      aggregateFilename(entryKey, schemaVersion)!,
-      gistFiles,
-      fetchRaw,
-    );
-    if (raw === null) return null;
-    return { kind: 'settings', value: deserializeDates(raw) as AppSettings };
-  }
-  if (entryKey === ENTRY_KEYS.AI_MODELS) {
-    const raw = await readAndParseSingleFile(
-      aggregateFilename(entryKey, schemaVersion)!,
-      gistFiles,
-      fetchRaw,
-    );
-    if (raw === null) return null;
-    return { kind: 'ai-models', value: deserializeDates(raw) as AIModel[] };
-  }
-  if (entryKey === ENTRY_KEYS.COVER_HISTORY) {
-    const raw = await readAndParseSingleFile(
-      aggregateFilename(entryKey, schemaVersion)!,
-      gistFiles,
-      fetchRaw,
-    );
-    if (raw === null) return null;
-    return { kind: 'cover-history', value: deserializeDates(raw) as CoverHistoryItem[] };
+  const aggregate = aggregateFilename(entryKey, schemaVersion);
+  if (aggregate) {
+    const raw = await readAndParseSingleFile(aggregate, gistFiles, fetchRaw);
+    return deserializeParsedEntry(entryKey, raw, schemaVersion);
   }
 
-  const novelBookId = parseNovelEntryKey(entryKey);
-  if (novelBookId) {
-    const layout = entryFileLayout(entryKey, schemaVersion)!;
-    const raw = await readBookEntryContent(
-      novelBookId,
-      layout.prefix,
-      layout.chunkPrefix,
-      manifestEntry.chunks ?? 0,
-      gistFiles,
-      fetchRaw,
-    );
-    if (raw === null) return null;
-    const book = normalizeBookLanguages(deserializeDates(raw) as Novel);
-    if (book.id !== novelBookId) throw new Error('NOVEL_ID_MISMATCH');
-    return { kind: 'novel', bookId: novelBookId, value: book };
-  }
+  const layout = entryFileLayout(entryKey, schemaVersion);
+  if (!layout) return null;
+  if (parseChapterGroupEntryKey(entryKey) && schemaVersion < 6) return null;
 
-  const group = parseChapterGroupEntryKey(entryKey);
-  if (group && schemaVersion >= 6) {
-    const layout = entryFileLayout(entryKey)!;
-    const raw = await readBookEntryContent(
-      layout.id,
-      layout.prefix,
-      layout.chunkPrefix,
-      manifestEntry.chunks ?? 0,
-      gistFiles,
-      fetchRaw,
-    );
-    if (raw === null) return null;
-    const value = deserializeDates(raw) as ChapterGroupPayload;
-    validateChapterGroup(value, group.bookId, group.groupId);
-    return { kind: 'chapters', bookId: group.bookId, value };
-  }
-
-  const memoryBookId = parseMemoriesEntryKey(entryKey);
-  if (memoryBookId) {
-    const layout = entryFileLayout(entryKey, schemaVersion)!;
-    const raw = await readBookEntryContent(
-      memoryBookId,
-      layout.prefix,
-      layout.chunkPrefix,
-      manifestEntry.chunks ?? 0,
-      gistFiles,
-      fetchRaw,
-    );
-    if (raw === null) return null;
-    const envelope = parseMemoriesEnvelope(raw);
-    if (!envelope) return null;
-    return { kind: 'memories', bookId: memoryBookId, value: envelope };
-  }
-
-  return null;
-}
-
-/**
- * 解析 memories 条目的 raw payload。
- *
- * 兼容两种形态：
- *  - v3+ envelope：`{ memories: Memory[]; tombstones?: MemoryTombstone[] }`
- *  - v2 旧扁平数组：`Memory[]`（schemaVersionTooNew 前的客户端写入）
- *
- * 返回 null 表示无法识别（损坏 / 类型不符）；调用方应跳过该 entry。
- * Date 反序列化只对 memories 字段生效——tombstone 的 deletedAt 是 number。
- */
-export function parseMemoriesEnvelope(raw: unknown): MemoriesPayload | null {
-  if (Array.isArray(raw)) {
-    return { memories: deserializeDates(raw) as Memory[] };
-  }
-  if (raw && typeof raw === 'object') {
-    const obj = raw as { memories?: unknown; tombstones?: unknown };
-    if (Array.isArray(obj.memories)) {
-      const memories = deserializeDates(obj.memories) as Memory[];
-      const tombstones = Array.isArray(obj.tombstones)
-        ? (obj.tombstones as MemoryTombstone[]).filter(
-            (t) =>
-              t &&
-              typeof t.id === 'string' &&
-              t.id.length > 0 &&
-              typeof t.deletedAt === 'number' &&
-              Number.isFinite(t.deletedAt),
-          )
-        : undefined;
-      return tombstones && tombstones.length > 0 ? { memories, tombstones } : { memories };
-    }
-  }
-  return null;
+  const raw = await readBookEntryContent(
+    layout.id,
+    layout.prefix,
+    layout.chunkPrefix,
+    manifestEntry.chunks ?? 0,
+    gistFiles,
+    fetchRaw,
+  );
+  return deserializeParsedEntry(entryKey, raw, schemaVersion);
 }
 
 /**
@@ -1074,29 +900,6 @@ function buildSchemaTooNewResult(
   };
 }
 
-/** 把远端 manifest 的 tombstones（{ deletedAt }）压扁为 entryKey -> deletedAt 映射 */
-function extractRemoteTombstoneMap(remoteManifest: GistManifest): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(remoteManifest.tombstones ?? {}).map(([k, v]) => [k, v.deletedAt]),
-  );
-}
-
-/** 合并两种删除来源（隐式 diff.deleted + 显式 tombstones），返回带 deletedAt 的条目列表 */
-function buildDeletedEntries(
-  diff: ManifestDiff,
-  remoteTombstoneMap: Record<string, string>,
-): Array<{ key: string; deletedAt?: string }> {
-  const deletionKeys = new Set<string>(diff.deleted);
-  for (const tk of Object.keys(remoteTombstoneMap)) deletionKeys.add(tk);
-
-  const deletedEntries: Array<{ key: string; deletedAt?: string }> = [];
-  for (const key of deletionKeys) {
-    const ds = remoteTombstoneMap[key];
-    deletedEntries.push(ds !== undefined ? { key, deletedAt: ds } : { key });
-  }
-  return deletedEntries;
-}
-
 /**
  * 仅反序列化 changed + added 条目（远端有而本地尚未见过的）。
  *
@@ -1234,19 +1037,9 @@ export async function downloadWithManifest(
   const diff = diffManifests(remoteManifest, buildKnownAsManifest(config.knownRemoteHashes));
 
   // 仅需要反序列化 changed + added（即远端有而本地尚未见过的）
-  const needsSchemaUpgrade = effectiveSchemaVersion(remoteManifest) < MANIFEST_SCHEMA_VERSION;
-  const toRead = needsSchemaUpgrade
-    ? Object.keys(remoteManifest.entries)
-    : [...diff.changed, ...diff.added];
-  if (effectiveSchemaVersion(remoteManifest) >= 6) {
-    for (const key of [...toRead, ...diff.deleted]) {
-      const group = parseChapterGroupEntryKey(key);
-      if (group) {
-        const bookKey = novelEntryKey(group.bookId);
-        if (remoteManifest.entries[bookKey] && !toRead.includes(bookKey)) toRead.push(bookKey);
-      }
-    }
-  }
+  const schemaVersion = effectiveSchemaVersion(remoteManifest);
+  const needsSchemaUpgrade = schemaVersion < MANIFEST_SCHEMA_VERSION;
+  const toRead = collectEntriesToRead(remoteManifest, diff, schemaVersion, needsSchemaUpgrade);
   let { changedEntries, failedEntryKeys } = await readChangedEntries(
     toRead,
     remoteManifest,
@@ -1526,7 +1319,8 @@ async function serializeEntriesIntoFiles(
   const bookEntries = new Map(payload.novels.flatMap((book) => [...splitBookForSync(book)]));
   for (let i = 0; i < toUpload.length; i++) {
     const entryKey = toUpload[i]!;
-    const payloadValue = bookEntries.get(entryKey) ?? getPayloadForEntry(entryKey, payload);
+    const payloadValue =
+      bookEntries.get(entryKey) ?? getAggregateOrMemoryPayload(entryKey, payload);
     if (payloadValue === null) continue;
 
     // manifest 阶段占 5%；序列化线性占 5→PREP_END
@@ -1761,26 +1555,4 @@ async function executePatchBatches(
   }
 
   return { etag: newETag, htmlUrl, updatedAt: newUpdatedAt };
-}
-
-/**
- * 从 UploadPayload 中取出指定 entry key 对应的原始数据。
- *
- * memories 条目以 envelope 形式上传（`MemoriesPayload`），由 `buildMemoriesPayload`
- * 规范化（tombstones 排序、空数组省略），保证与 manifest 中的 hash 一致。
- */
-function getPayloadForEntry(entryKey: string, payload: UploadPayload): unknown {
-  if (entryKey === ENTRY_KEYS.SETTINGS) return payload.appSettings;
-  if (entryKey === ENTRY_KEYS.AI_MODELS) return payload.aiModels;
-  if (entryKey === ENTRY_KEYS.COVER_HISTORY) return payload.coverHistory;
-
-  const memBookId = parseMemoriesEntryKey(entryKey);
-  if (memBookId) {
-    return buildMemoriesPayload(
-      payload.memoriesByBook[memBookId] ?? [],
-      payload.memoryTombstonesByBook?.[memBookId],
-    );
-  }
-
-  return null;
 }

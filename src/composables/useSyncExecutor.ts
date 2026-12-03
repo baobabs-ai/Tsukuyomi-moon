@@ -1,4 +1,5 @@
 import { GistSyncService } from 'src/services/gist-sync-service';
+import { CloudSyncService } from 'src/services/cloud-sync-service';
 import {
   SyncDataService,
   type RestorableItem,
@@ -26,7 +27,7 @@ import {
   stripAppSettingsLocalFields,
   stripNovelLocalFields,
 } from 'src/utils/sync-strip';
-import type { SyncConfig } from 'src/models/sync';
+import { SyncType, type SyncConfig } from 'src/models/sync';
 import type { Memory } from 'src/models/memory';
 import {
   MANIFEST_FILE_NAME,
@@ -48,7 +49,11 @@ import {
 import type { AppLocale } from 'src/models/locale';
 import type { MessageKey } from 'src/i18n/types';
 import { translateText } from 'src/i18n/translate';
-import { LocalizedError, localizedErrorMessage } from 'src/utils/localized-error';
+import {
+  LocalizedError,
+  localizedErrorCode,
+  localizedErrorMessage,
+} from 'src/utils/localized-error';
 import { cloneDeep } from 'lodash';
 import { canonicalStringify } from 'src/utils/canonical-json';
 import {
@@ -191,6 +196,7 @@ export function useSyncExecutor() {
   const booksStore = useBooksStore();
   const coverHistoryStore = useCoverHistoryStore();
   const gistSyncService = new GistSyncService(() => settingsStore.uiLocale);
+  const cloudSyncService = new CloudSyncService(() => settingsStore.uiLocale);
   const toast = useToastWithHistory();
   const t = (key: string, values?: Record<string, string | number>) =>
     executorText(settingsStore.uiLocale, key, values);
@@ -228,7 +234,12 @@ export function useSyncExecutor() {
    * 点击时刻冻结的浅拷贝，伪 CAS 会拿陈旧 ETag/哈希误报"同步冲突"并阻塞上传。
    */
   const resolveConfig = (configOverride?: SyncConfig): SyncConfig => {
-    const live = settingsStore.gistSync;
+    const live =
+      configOverride?.syncType === SyncType.Gist
+        ? settingsStore.gistSync
+        : configOverride?.syncType === SyncType.Cloud
+          ? (settingsStore.cloudSync ?? settingsStore.gistSync)
+          : (settingsStore.activeSync ?? settingsStore.gistSync);
     if (!configOverride) return live;
     return {
       ...live,
@@ -291,7 +302,9 @@ export function useSyncExecutor() {
       console.warn('[useSyncExecutor] 修剪过期删除记录失败，继续上传:', error);
     }
     // 修剪后重新读取最新 config（上面 await 期间 store 已更新）
-    const freshConfig: SyncConfig = settingsStore.gistSync ?? config;
+    const freshConfig: SyncConfig =
+      (config.syncType === SyncType.Cloud ? settingsStore.cloudSync : settingsStore.gistSync) ??
+      config;
     const novelsLoaded = await ChapterContentService.loadAllChapterContentsForNovels(
       booksStore.books,
     );
@@ -428,6 +441,22 @@ export function useSyncExecutor() {
       current: 0,
       total: OVERALL_TOTAL,
     });
+
+    if (config.syncType === SyncType.Cloud) {
+      try {
+        const result = await cloudSyncService.downloadWithManifest(
+          config,
+          makeDownloadProgressHandler(prefixMsg),
+          booksStore.books,
+        );
+        return { ok: true, result };
+      } catch (error) {
+        const errorMsg = errText(error, 'downloadUnknown');
+        console.error('[useSyncExecutor] 云端同步下载失败:', errorMsg);
+        onError(t('downloadFailed'), errorMsg);
+        return { ok: false };
+      }
+    }
 
     if (!config.syncParams.gistId) {
       return { ok: true, result: undefined };
@@ -647,6 +676,26 @@ export function useSyncExecutor() {
       total: OVERALL_TOTAL,
     });
 
+    if (latestConfig.syncType === SyncType.Cloud) {
+      if (!latestConfig.lastRemoteETag) {
+        return { status: 'unchanged' };
+      }
+      try {
+        const verify = await cloudSyncService.verifyRemoteUnchanged(latestConfig);
+        if (verify.status === 'unchanged') return { status: 'unchanged', etag: verify.etag };
+        if (retriesRemaining > 0) {
+          return { status: 'retry', files: {} };
+        }
+        onError(t('conflict'), t('concurrentWrites'));
+        return { status: 'abort' };
+      } catch (error) {
+        const errorMsg = errText(error, 'casFailed');
+        console.error('[useSyncExecutor] 云端 CAS 失败:', errorMsg);
+        onError(t('syncFailed'), errorMsg);
+        return { status: 'abort' };
+      }
+    }
+
     if (!latestConfig.syncParams.gistId || !latestConfig.lastRemoteETag) {
       return { status: 'unchanged' };
     }
@@ -826,7 +875,7 @@ export function useSyncExecutor() {
   };
 
   /**
-   * 阶段 4：增量上传到已存在 Gist，并持久化新的远端状态
+   * 阶段 4：增量上传到已存在 Gist 或云端书库，并持久化新的远端状态
    */
   const runIncrementalUpload = async (
     latestConfig: SyncConfig,
@@ -836,24 +885,34 @@ export function useSyncExecutor() {
     prefixMsg: (m: string) => string,
     options: SyncExecutorOptions,
     restorableItems: RestorableItem[],
-  ): Promise<SyncExecutorResult> => {
+    retriesRemaining: number,
+  ): Promise<SyncExecutorResult | { retry: true }> => {
     const { onError, onSuccess } = options;
+    const uploadPayload = {
+      appSettings: bundle.appSettingsForSync,
+      aiModels: bundle.aiModelsForSync,
+      coverHistory: bundle.coverHistoryForSync,
+      novels: bundle.novelsWithContent,
+      memoriesByBook: bundle.memoriesByBook,
+      memoryTombstonesByBook: bundle.memoryTombstonesByBook,
+      tombstones: bundle.tombstones,
+    };
     try {
-      const uploadResult = await gistSyncService.uploadToGistIncremental(
-        latestConfig,
-        {
-          appSettings: bundle.appSettingsForSync,
-          aiModels: bundle.aiModelsForSync,
-          coverHistory: bundle.coverHistoryForSync,
-          novels: bundle.novelsWithContent,
-          memoriesByBook: bundle.memoriesByBook,
-          memoryTombstonesByBook: bundle.memoryTombstonesByBook,
-          tombstones: bundle.tombstones,
-        },
-        remoteFilesSnapshot as Parameters<typeof gistSyncService.uploadToGistIncremental>[2],
-        makeUploadProgressHandler(prefixMsg),
-        { preparedManifest: bundle.localManifest },
-      );
+      const uploadResult =
+        latestConfig.syncType === SyncType.Cloud
+          ? await cloudSyncService.uploadIncremental(
+              latestConfig,
+              uploadPayload,
+              makeUploadProgressHandler(prefixMsg),
+              { preparedManifest: bundle.localManifest },
+            )
+          : await gistSyncService.uploadToGistIncremental(
+              latestConfig,
+              uploadPayload,
+              remoteFilesSnapshot as Parameters<typeof gistSyncService.uploadToGistIncremental>[2],
+              makeUploadProgressHandler(prefixMsg),
+              { preparedManifest: bundle.localManifest },
+            );
 
       beginFinalizing(prefixMsg);
       await persistUploadState(uploadResult, syncSnapshotTime);
@@ -873,6 +932,13 @@ export function useSyncExecutor() {
       if (onSuccess) onSuccess(t('syncDone'), t('synced'));
       return { success: true, restorableItems };
     } catch (error) {
+      if (
+        latestConfig.syncType === SyncType.Cloud &&
+        localizedErrorCode(error, '') === 'CLOUD_SYNC_CONFLICT' &&
+        retriesRemaining > 0
+      ) {
+        return { retry: true };
+      }
       const errorMsg = errText(error, 'uploadUnknown');
       console.error('[useSyncExecutor] 上传失败:', errorMsg);
       onError(t('uploadFailed'), errorMsg);
@@ -912,6 +978,97 @@ export function useSyncExecutor() {
     return { success: true, restorableItems };
   };
 
+  const validateActiveDownload = (
+    activeDownload: DownloadResultActive | undefined,
+    onError: SyncExecutorOptions['onError'],
+  ): boolean => {
+    if (!activeDownload) return true;
+    if (activeDownload.schemaVersionTooNew) {
+      onError(t('aborted'), t('schemaTooNew'));
+      return false;
+    }
+    if (activeDownload.needsSchemaUpgrade && activeDownload.failedEntryKeys?.length) {
+      onError(t('aborted'), t('schemaUpgradeReadFailed'));
+      return false;
+    }
+    if (activeDownload.failedEntryKeys?.length) {
+      onError(t('downloadFailed'), t('downloadIncomplete'));
+      return false;
+    }
+    return true;
+  };
+
+  const canSkipScanAfterDownload = (
+    activeDownload: DownloadResultActive | undefined,
+    localState: SyncLocalState | undefined,
+    latestConfig: SyncConfig,
+  ): boolean =>
+    !activeDownload?.needsSchemaUpgrade &&
+    !activeDownload?.isInitialRemote &&
+    canSkipLocalSyncScan(localState, latestConfig);
+
+  const shouldUploadAfterDownload = (
+    activeDownload: DownloadResultActive | undefined,
+    localHashes: Record<string, string>,
+    knownHashes: Record<string, string>,
+  ): boolean =>
+    activeDownload?.isInitialRemote === true ||
+    activeDownload?.needsSchemaUpgrade === true ||
+    SyncDataService.hasLocalChangesByHash(localHashes, knownHashes);
+
+  const isFirstTimeGistUpload = (config: SyncConfig): boolean =>
+    config.syncType !== SyncType.Cloud && !config.syncParams.gistId;
+
+  const runUploadPhase = async (
+    latestConfig: SyncConfig,
+    activeDownload: DownloadResultActive | undefined,
+    bundle: Awaited<ReturnType<typeof buildLocalSyncBundle>>,
+    syncSnapshotTime: number,
+    prefixMsg: (m: string) => string,
+    options: SyncExecutorOptions,
+    restorableItems: RestorableItem[],
+    retriesRemaining: number,
+  ): Promise<SyncExecutorResult | { retry: true }> => {
+    const remoteFilesSnapshot: Record<string, unknown> = activeDownload?.remoteFilesSnapshot ?? {};
+    const casResult = await runPseudoCasCheck(
+      latestConfig,
+      prefixMsg,
+      options.onError,
+      retriesRemaining,
+    );
+    if (casResult.status === 'abort') return { success: false, restorableItems };
+    if (casResult.status === 'retry') return { retry: true };
+
+    settingsStore.updateSyncProgress({
+      stage: 'uploading',
+      message: prefixMsg(t('uploadingBooks', { count: booksStore.books.length })),
+      current: UPLOAD_PHASE_START,
+      total: OVERALL_TOTAL,
+    });
+
+    if (isFirstTimeGistUpload(latestConfig)) {
+      return runFirstTimeUpload(
+        latestConfig,
+        bundle,
+        syncSnapshotTime,
+        prefixMsg,
+        options,
+        restorableItems,
+      );
+    }
+
+    return runIncrementalUpload(
+      { ...latestConfig, lastRemoteETag: casResult.etag ?? latestConfig.lastRemoteETag ?? '' },
+      bundle,
+      syncSnapshotTime,
+      remoteFilesSnapshot,
+      prefixMsg,
+      options,
+      restorableItems,
+      retriesRemaining,
+    );
+  };
+
   /**
    * 单轮同步迭代：执行阶段 1-4。
    * 返回 'retry' 表示伪 CAS 检测到并发写入需要重启循环；否则返回最终结果。
@@ -935,16 +1092,7 @@ export function useSyncExecutor() {
       ? downloadResult
       : undefined;
 
-    if (activeDownload?.schemaVersionTooNew) {
-      onError(t('aborted'), t('schemaTooNew'));
-      return { success: false, restorableItems: [] };
-    }
-    if (activeDownload?.needsSchemaUpgrade && activeDownload.failedEntryKeys?.length) {
-      onError(t('aborted'), t('schemaUpgradeReadFailed'));
-      return { success: false, restorableItems: [] };
-    }
-    if (activeDownload?.failedEntryKeys?.length) {
-      onError(t('downloadFailed'), t('downloadIncomplete'));
+    if (!validateActiveDownload(activeDownload, onError)) {
       return { success: false, restorableItems: [] };
     }
 
@@ -961,7 +1109,7 @@ export function useSyncExecutor() {
     }
 
     // ── 阶段 2：应用 changedEntries ──
-    if (activeDownload) {
+    if (activeDownload && !activeDownload.isInitialRemote) {
       const applied = await runApplyPhase(activeDownload, prefixMsg, onError, report);
       if (!applied) return { success: false, restorableItems: [] };
     }
@@ -979,7 +1127,7 @@ export function useSyncExecutor() {
     const latestConfig = resolveConfig(configOverride);
     const knownHashes = latestConfig.knownRemoteHashes ?? {};
     const localState = await captureSyncLocalState(localFingerprintInput(), latestConfig);
-    if (!activeDownload?.needsSchemaUpgrade && canSkipLocalSyncScan(localState, latestConfig)) {
+    if (canSkipScanAfterDownload(activeDownload, localState, latestConfig)) {
       return finalizeNoUploadNeeded(
         undefined,
         knownHashes,
@@ -991,11 +1139,7 @@ export function useSyncExecutor() {
     }
     const bundle = await buildLocalSyncBundle(latestConfig, localState);
     const localHashes = manifestToHashes(bundle.localManifest);
-    const shouldUpload =
-      activeDownload?.needsSchemaUpgrade === true ||
-      SyncDataService.hasLocalChangesByHash(localHashes, knownHashes);
-
-    if (!shouldUpload) {
+    if (!shouldUploadAfterDownload(activeDownload, localHashes, knownHashes)) {
       return finalizeNoUploadNeeded(
         bundle,
         knownHashes,
@@ -1008,43 +1152,15 @@ export function useSyncExecutor() {
     logUploadDiffs(localHashes, knownHashes);
 
     // ── 阶段 4：伪 CAS 预检 + 增量上传 ──
-    // 迁移路径已从 downloadResult 中取到真实文件列表，直接沿用避免再 GET 一次
-    const remoteFilesSnapshot: Record<string, unknown> = activeDownload
-      ? (activeDownload.remoteFilesSnapshot ?? {})
-      : {};
-    const casResult = await runPseudoCasCheck(latestConfig, prefixMsg, onError, retriesRemaining);
-    if (casResult.status === 'abort') return { success: false, restorableItems };
-    if (casResult.status === 'retry') {
-      // 伪 CAS 检测到并发写入——重启循环（外层 while 会重新下载）
-      return { retry: true };
-    }
-
-    settingsStore.updateSyncProgress({
-      stage: 'uploading',
-      message: prefixMsg(t('uploadingBooks', { count: booksStore.books.length })),
-      current: UPLOAD_PHASE_START,
-      total: OVERALL_TOTAL,
-    });
-
-    if (!latestConfig.syncParams.gistId) {
-      return runFirstTimeUpload(
-        latestConfig,
-        bundle,
-        syncSnapshotTime,
-        prefixMsg,
-        options,
-        restorableItems,
-      );
-    }
-
-    return runIncrementalUpload(
-      { ...latestConfig, lastRemoteETag: casResult.etag ?? latestConfig.lastRemoteETag ?? '' },
+    return runUploadPhase(
+      latestConfig,
+      activeDownload,
       bundle,
       syncSnapshotTime,
-      remoteFilesSnapshot,
       prefixMsg,
       options,
       restorableItems,
+      retriesRemaining,
     );
   };
 
@@ -1079,19 +1195,6 @@ export function useSyncExecutor() {
     }
   };
 
-  /**
-   * 强制推送：本地覆盖远端（严格镜像）
-   *
-   * 与 executeSync 的差异：
-   *   - 不 apply 远端数据到本地（仅取 remoteFilesSnapshot）
-   *   - 不做 pseudo-CAS（用户已显式选择覆盖）
-   *   - 清空内存中的 knownRemoteHashes/Entries，使 uploadToGistIncremental 将所有本地条目
-   *     视为"新增/修改"；远端独有的条目（不在本地 manifest 中）会被 PATCH 删除，实现严格镜像
-   *   - 成功后自动关闭 forceSyncMode；失败后保留 active=true 并写入 lastFailedAt
-   *
-   * 首次同步（无 gistId）会被判定为"无可覆盖远端"，退化为 executeSync 首次上传路径，
-   * 并强制重置 forceSyncMode。
-   */
   const readForceRemote = async (config: SyncConfig, prefixMsg: (message: string) => string) => {
     let remoteBooks: Novel[] = [];
     // 绕过 If-None-Match：强制推送时总是需要最新的远端文件清单用于删除对比
@@ -1102,42 +1205,50 @@ export function useSyncExecutor() {
       knownRemoteHashes: {},
       knownRemoteEntries: {},
     };
-    const downloadResult = await gistSyncService.downloadFromGistWithManifest(
-      forceFetchConfig,
-      makeDownloadProgressHandler(prefixMsg),
-    );
+    const downloadResult =
+      config.syncType === SyncType.Cloud
+        ? await cloudSyncService.downloadWithManifest(
+            forceFetchConfig,
+            makeDownloadProgressHandler(prefixMsg),
+          )
+        : await gistSyncService.downloadFromGistWithManifest(
+            forceFetchConfig,
+            makeDownloadProgressHandler(prefixMsg),
+          );
     if (downloadResult.skipped) {
       throw new LocalizedError(
         'FORCE_REMOTE_UNAVAILABLE',
         'syncUi.executor.forceRemoteUnavailable',
       );
-    } else {
-      if (downloadResult.schemaVersionTooNew)
-        throw new UnsupportedManifestVersionError(downloadResult.manifest?.schemaVersion ?? 0);
-      if (downloadResult.failedEntryKeys?.length)
-        throw new LocalizedError(
-          'FORCE_REMOTE_UNREADABLE',
-          'syncUi.executor.forceRemoteUnreadable',
-        );
-      if (downloadResult.needsMigration) {
-        const legacy = await gistSyncService.downloadFromGist(forceFetchConfig);
-        if (!legacy.success || !legacy.data)
-          throw legacy.error
-            ? new Error(legacy.error)
-            : new LocalizedError(
-                'FORCE_REMOTE_UNREADABLE',
-                'syncUi.executor.forceRemoteUnreadable',
-              );
-        remoteBooks = legacy.data.novels ?? [];
-      } else {
-        remoteBooks = Object.values(downloadResult.changedEntries).flatMap((entry) =>
-          entry.kind === 'novel' ? [entry.value] : [],
-        );
-      }
-      const remoteFilesSnapshot = downloadResult.remoteFilesSnapshot ?? {};
-      const remoteETag = downloadResult.remoteETag ?? '';
-      return { remoteFilesSnapshot, remoteETag, remoteBooks };
     }
+    if (downloadResult.isInitialRemote) {
+      return { remoteFilesSnapshot: {}, remoteETag: '', remoteBooks: [] };
+    }
+    if (downloadResult.schemaVersionTooNew)
+      throw new UnsupportedManifestVersionError(downloadResult.manifest?.schemaVersion ?? 0);
+    if (downloadResult.failedEntryKeys?.length)
+      throw new LocalizedError(
+        'FORCE_REMOTE_UNREADABLE',
+        'syncUi.executor.forceRemoteUnreadable',
+      );
+    if (downloadResult.needsMigration) {
+      const legacy = await gistSyncService.downloadFromGist(forceFetchConfig);
+      if (!legacy.success || !legacy.data)
+        throw legacy.error
+          ? new Error(legacy.error)
+          : new LocalizedError(
+              'FORCE_REMOTE_UNREADABLE',
+              'syncUi.executor.forceRemoteUnreadable',
+            );
+      remoteBooks = legacy.data.novels ?? [];
+    } else {
+      remoteBooks = Object.values(downloadResult.changedEntries).flatMap((entry) =>
+        entry.kind === 'novel' ? [entry.value] : [],
+      );
+    }
+    const remoteFilesSnapshot = downloadResult.remoteFilesSnapshot ?? {};
+    const remoteETag = downloadResult.remoteETag ?? '';
+    return { remoteFilesSnapshot, remoteETag, remoteBooks };
   };
 
   const executeForceSync = async (options: SyncExecutorOptions): Promise<SyncExecutorResult> => {
@@ -1158,8 +1269,8 @@ export function useSyncExecutor() {
       }
     };
 
-    // 首次同步（无 gistId）——没有远端可覆盖，走普通首次上传
-    if (!config.syncParams.gistId) {
+    // 首次同步（Gist 无 gistId）——没有远端可覆盖，走普通首次上传
+    if (config.syncType !== SyncType.Cloud && !config.syncParams.gistId) {
       const fallback = await executeSync(options);
       try {
         await settingsStore.updateForceSyncMode({ active: false });
@@ -1215,10 +1326,14 @@ export function useSyncExecutor() {
     let bundle: Awaited<ReturnType<typeof buildLocalSyncBundle>>;
     try {
       bundle = await buildLocalSyncBundle(config);
+      const targetId =
+        config.syncType === SyncType.Cloud
+          ? (config.syncParams.userId ?? 'cloud')
+          : config.syncParams.gistId;
       const prepared = await BookService.prepareForceBooks(
         bundle.novelsWithContent,
         remoteBooks,
-        `${operationId}:${config.syncParams.gistId}`,
+        `${operationId}:${targetId}`,
       );
       bundle.novelsWithContent = prepared;
       // 载荷需要全部正文，但放回 Pinia 只保留元数据：正文按需从 chapter-contents 读取
@@ -1247,30 +1362,37 @@ export function useSyncExecutor() {
       total: OVERALL_TOTAL,
     });
 
-    // 构造 effectiveConfig：清空 knownRemoteHashes/Entries，让 uploadToGistIncremental
-    // 将所有本地 manifest 条目视为新增/修改，远端独有条目视为需删除
     const effectiveConfig: SyncConfig = {
       ...config,
       knownRemoteHashes: {},
       knownRemoteEntries: {},
     };
+    const forcePayload = {
+      appSettings: appSettingsForSync,
+      aiModels: aiModelsForSync,
+      coverHistory: coverHistoryForSync,
+      novels: novelsWithContent,
+      memoriesByBook,
+      memoryTombstonesByBook,
+      tombstones,
+    };
 
     try {
-      const uploadResult = await gistSyncService.uploadToGistIncremental(
-        effectiveConfig,
-        {
-          appSettings: appSettingsForSync,
-          aiModels: aiModelsForSync,
-          coverHistory: coverHistoryForSync,
-          novels: novelsWithContent,
-          memoriesByBook,
-          memoryTombstonesByBook,
-          tombstones,
-        },
-        remoteFilesSnapshot as Parameters<typeof gistSyncService.uploadToGistIncremental>[2],
-        makeUploadProgressHandler(prefixMsg),
-        { skipConcurrencyCheck: true },
-      );
+      const uploadResult =
+        config.syncType === SyncType.Cloud
+          ? await cloudSyncService.uploadIncremental(
+              effectiveConfig,
+              forcePayload,
+              makeUploadProgressHandler(prefixMsg),
+              { overwrite: true },
+            )
+          : await gistSyncService.uploadToGistIncremental(
+              effectiveConfig,
+              forcePayload,
+              remoteFilesSnapshot as Parameters<typeof gistSyncService.uploadToGistIncremental>[2],
+              makeUploadProgressHandler(prefixMsg),
+              { skipConcurrencyCheck: true },
+            );
 
       // 持久化新的远端状态（失败不影响推送成功判定）
       beginFinalizing(prefixMsg);

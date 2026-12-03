@@ -114,6 +114,7 @@ function platformTabDefs(isElectron: boolean): SettingsTabDef[] {
 /** `/settings?tab=<name>` 可直接打开的分区 */
 const QUERY_TAB_SAVED_INDEX: Readonly<Record<string, number>> = {
   embedding: EMBEDDING_SETTINGS_TAB,
+  sync: 2,
 };
 
 export function settingsTabsFor(isElectron: boolean, locale: AppLocale = 'zh-CN'): SettingsTab[] {

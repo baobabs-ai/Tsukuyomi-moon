@@ -10,7 +10,7 @@ import { useToastWithHistory } from 'src/composables/useToastHistory';
 import { useSettingsStore } from 'src/stores/settings';
 import { GistSyncService } from 'src/services/gist-sync-service';
 import { SyncDataService, type RestorableItem } from 'src/services/sync-data-service';
-import type { SyncConfig } from 'src/models/sync';
+import { SyncType, type SyncConfig } from 'src/models/sync';
 import { useAutoSync } from 'src/composables/useAutoSync';
 import { useGistSync } from 'src/composables/useGistUploadWithConflictCheck';
 import { useForceSync } from 'src/composables/useForceSync';
@@ -18,6 +18,7 @@ import ForceSyncToggle from 'src/components/sync/ForceSyncToggle.vue';
 import RestoreDeletedItemsDialog from 'src/components/dialogs/RestoreDeletedItemsDialog.vue';
 import SyncRevisionCard from 'src/components/settings/SyncRevisionCard.vue';
 import SyncCleanupPanel from 'src/components/settings/SyncCleanupPanel.vue';
+import CloudSyncSection from 'src/components/settings/CloudSyncSection.vue';
 import SettingsPanel from 'src/components/settings/form/SettingsPanel.vue';
 import SettingsSection from 'src/components/settings/form/SettingsSection.vue';
 import SettingsField from 'src/components/settings/form/SettingsField.vue';
@@ -620,6 +621,7 @@ const saveGistConfig = (shouldRestartAutoSync = false) => {
       // 保存自动同步设置（注意：这不会覆盖已设置的 lastSyncTime）
       yield settingsStore.setSyncInterval(
         autoSyncEnabled.value ? syncIntervalMinutes.value * 60000 : 0,
+        SyncType.Gist,
       );
     } catch (error) {
       console.error('[SyncSettingsTab] 保存 Gist 配置失败:', error);
@@ -656,9 +658,9 @@ const handleAutoSyncEnabledChange = (value: boolean) => {
     // 如果启用自动同步，先保存同步间隔
     void co(function* () {
       try {
-        yield settingsStore.setSyncInterval(syncIntervalMinutes.value * 60000);
+        yield settingsStore.setSyncInterval(syncIntervalMinutes.value * 60000, SyncType.Gist);
         // 然后重置最后同步时间为当前时间，使计时器从当前时间重新开始
-        yield settingsStore.updateLastSyncTime();
+        yield settingsStore.updateLastSyncTime(undefined, SyncType.Gist);
       } catch (error) {
         console.error('[SyncSettingsTab] 更新自动同步设置失败:', error);
       }
@@ -669,7 +671,7 @@ const handleAutoSyncEnabledChange = (value: boolean) => {
     }, 100);
   } else {
     // 如果禁用自动同步，设置间隔为 0
-    void settingsStore.setSyncInterval(0);
+    void settingsStore.setSyncInterval(0, SyncType.Gist);
   }
 };
 
@@ -687,9 +689,9 @@ const handleSyncIntervalChange = (value: number | null) => {
       // 先保存同步间隔
       void co(function* () {
         try {
-          yield settingsStore.setSyncInterval(newValue * 60000);
+          yield settingsStore.setSyncInterval(newValue * 60000, SyncType.Gist);
           // 然后重置最后同步时间为当前时间，使计时器从当前时间重新开始
-          yield settingsStore.updateLastSyncTime();
+          yield settingsStore.updateLastSyncTime(undefined, SyncType.Gist);
         } catch (error) {
           console.error('[SyncSettingsTab] 更新同步间隔失败:', error);
         }
@@ -700,7 +702,7 @@ const handleSyncIntervalChange = (value: number | null) => {
       }, 100);
     } else {
       // 即使自动同步未启用，也保存值
-      void settingsStore.setSyncInterval(0);
+      void settingsStore.setSyncInterval(0, SyncType.Gist);
     }
   }
 };
@@ -953,6 +955,8 @@ const deleteGist = () => {
 
 <template>
   <SettingsPanel>
+    <CloudSyncSection />
+
     <!-- 账号与 Gist -->
     <SettingsSection :title="t('syncUi.settings.title')">
       <template #description>

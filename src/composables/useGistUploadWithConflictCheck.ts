@@ -100,14 +100,19 @@ export function useGistSync() {
    * @param items 要恢复的项目列表
    */
   const restoreDeletedItems = async (items: RestorableItem[]): Promise<void> => {
-    const gistSync = settingsStore.gistSync;
+    const activeSync = settingsStore.activeSync ?? settingsStore.gistSync;
 
     // 按类型分组并恢复
     const grouped = groupRestorableItems(items);
     await restoreGroupedItems(grouped);
 
     // 从删除记录中移除已恢复的项目
-    await settingsStore.updateGistSync(recomputeDeletedRecords(gistSync, items));
+    const updatedRecords = recomputeDeletedRecords(activeSync, items);
+    if (typeof settingsStore.updateActiveSync === 'function') {
+      await settingsStore.updateActiveSync(updatedRecords);
+    } else {
+      await settingsStore.updateGistSync(updatedRecords);
+    }
 
     toast.add({
       severity: 'success',

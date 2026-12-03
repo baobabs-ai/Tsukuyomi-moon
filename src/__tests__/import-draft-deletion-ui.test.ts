@@ -28,7 +28,7 @@ let app: App | undefined;
 let host: HTMLElement | undefined;
 let ctx: ImportPageContext;
 beforeEach(() => {
-  vi.stubGlobal('navigator', { locks: webLocksFixture() });
+  vi.stubGlobal('navigator', { locks: webLocksFixture(), languages: ['zh-CN'] });
   confirm.mockClear();
 });
 afterEach(() => {

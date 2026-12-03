@@ -246,9 +246,13 @@ export const useCoverHistoryStore = defineStore('coverHistory', {
 
         // 记录到删除列表
         const settingsStore = useSettingsStore();
-        const gistSync = settingsStore.gistSync;
-        const deletedCoverIds = gistSync.deletedCoverIds || [];
-        const deletedCoverUrls = gistSync.deletedCoverUrls || [];
+        const activeSync = settingsStore.activeSync ?? settingsStore.gistSync;
+        const deletedCoverIds = [...(activeSync.deletedCoverIds || [])];
+        const deletedCoverUrls = [...(activeSync.deletedCoverUrls || [])];
+        const persistDeletion = (updates: Parameters<typeof settingsStore.updateGistSync>[0]) =>
+          typeof settingsStore.updateActiveSync === 'function'
+            ? settingsStore.updateActiveSync(updates)
+            : settingsStore.updateGistSync(updates);
 
         // 检查是否已存在（避免重复）
         if (!deletedCoverIds.find((record) => record.id === id)) {
@@ -256,7 +260,7 @@ export const useCoverHistoryStore = defineStore('coverHistory', {
             id,
             deletedAt: Date.now(),
           });
-          await settingsStore.updateGistSync({
+          await persistDeletion({
             deletedCoverIds,
           });
         }
@@ -269,7 +273,7 @@ export const useCoverHistoryStore = defineStore('coverHistory', {
               url: normalizedUrl,
               deletedAt: Date.now(),
             });
-            await settingsStore.updateGistSync({
+            await persistDeletion({
               deletedCoverUrls,
             });
           }

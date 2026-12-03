@@ -1,4 +1,5 @@
 import { watch } from 'vue';
+import { SyncType, type SyncConfig } from 'src/models/sync';
 import { useSettingsStore } from 'src/stores/settings';
 import { useSyncExecutor } from 'src/composables/useSyncExecutor';
 import { translateText } from 'src/i18n/translate';
@@ -12,6 +13,14 @@ let watchStopHandle: (() => void) | null = null;
 // 同步锁，防止并发同步
 let syncLock = false;
 
+function isAutoSyncConfigured(config: SyncConfig): boolean {
+  if (!config.enabled) return false;
+  if (config.syncType === SyncType.Cloud) {
+    return Boolean(config.syncParams.userId);
+  }
+  return Boolean(config.syncParams.gistId && config.syncParams.username && config.secret);
+}
+
 /**
  * 自动同步 composable（单例模式）
  */
@@ -19,18 +28,15 @@ export function useAutoSync() {
   const settingsStore = useSettingsStore();
   const { executeSync } = useSyncExecutor();
 
+  const getActiveConfig = () => settingsStore.activeSync ?? settingsStore.gistSync;
+
   /**
    * 执行自动同步
    * 使用同步锁确保不会并发执行
    */
   const performAutoSync = async () => {
-    const config = settingsStore.gistSync;
-    if (
-      !config.enabled ||
-      !config.syncParams.gistId ||
-      !config.syncParams.username ||
-      !config.secret
-    ) {
+    const config = getActiveConfig();
+    if (!isAutoSyncConfigured(config)) {
       return;
     }
 
@@ -79,7 +85,7 @@ export function useAutoSync() {
       autoSyncInterval = null;
     }
 
-    const config = settingsStore.gistSync;
+    const config = getActiveConfig();
     if (config.enabled && config.syncInterval > 0) {
       // 设置定时器
       autoSyncInterval = setInterval(() => {
@@ -113,7 +119,7 @@ export function useAutoSync() {
   // 只在第一次调用时设置 watch（单例模式）
   if (!watchStopHandle) {
     watchStopHandle = watch(
-      () => settingsStore.gistSync,
+      () => getActiveConfig(),
       () => {
         setupAutoSync();
       },

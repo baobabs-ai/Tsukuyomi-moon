@@ -224,5 +224,6 @@ export default {
     checkAllUpdatedWithFailed: '{count} 本书有更新，{failed} 本检查失败',
     checkAllUpToDate: '已检查 {count} 本书，均没有新章节',
     checkAllFailed: '{total} 本书中有 {failed} 本检查失败，其余没有新章节',
+    readerSite: '咸鱼故事站',
   },
 };

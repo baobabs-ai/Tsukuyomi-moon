@@ -35,5 +35,5 @@ export function resolveAppLocale(saved: unknown, preferred: readonly unknown[] =
       // 历史设置或环境可能包含不合法的语言标记，继续检查下一个首选值。
     }
   }
-  return 'zh-CN';
+  return 'en-US';
 }

@@ -125,7 +125,11 @@ describe('无变更同步的本地快照检查', () => {
     ],
     [
       '设置',
-      () => useSettingsStore().updateSettings({ proxyEnabled: false, lastEdited: new Date(0) }),
+      () =>
+        useSettingsStore().updateSettings({
+          proxyEnabled: !useSettingsStore().settings.proxyEnabled,
+          lastEdited: new Date(0),
+        }),
     ],
     [
       'AI 模型',

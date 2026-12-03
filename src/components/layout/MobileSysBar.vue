@@ -11,6 +11,7 @@ import ToastHistoryDialog from 'src/components/dialogs/ToastHistoryDialog.vue';
 import SyncStatusPanel from 'src/components/sync/SyncStatusPanel.vue';
 import TaskCenterChip from 'src/components/task-center/TaskCenterChip.vue';
 import NotificationBadge from 'src/components/layout/NotificationBadge.vue';
+import AccountChip from 'src/components/auth/AccountChip.vue';
 import { getAssetUrl } from 'src/utils';
 import { APP_NAME } from 'src/constants/app';
 import { APP_DISPLAY_VERSION } from 'src/constants/build-info';
@@ -89,6 +90,8 @@ const openHelp = () => {
       >
         <i class="pi pi-cloud" aria-hidden="true" />
       </button>
+
+      <AccountChip chip-class="tsm-sys-chip" compact />
 
       <div class="tsm-sys-sep" />
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterEach, mock, spyOn } from 'bun:test';
 import axios from 'axios';
 import { Novel18SyosetuScraper } from '../services/scraper/scrapers/novel18-syosetu-scraper';
+import { GlobalConfig } from '../services/global-config-cache';
 import { join } from 'path';
 import { readFileSync } from 'node:fs';
 
@@ -119,6 +120,8 @@ describe('Novel18SyosetuScraper', () => {
   });
 
   it('forwards the age verification cookie through the Web CORS proxy', async () => {
+    spyOn(GlobalConfig, 'getProxyEnabled').mockReturnValue(true);
+    spyOn(GlobalConfig, 'getProxyUrl').mockReturnValue('https://proxy.example.test/?{url}');
     const axiosGetSpy = spyOn(axios, 'get').mockResolvedValue({
       status: 200,
       statusText: 'OK',
@@ -130,7 +133,7 @@ describe('Novel18SyosetuScraper', () => {
 
     expect(result.success).toBe(true);
     expect(axiosGetSpy).toHaveBeenCalledWith(
-      expect.stringContaining('https://cors.rozx.moe/'),
+      expect.stringContaining('https://proxy.example.test/'),
       expect.objectContaining({
         headers: expect.objectContaining({
           'x-cors-headers': JSON.stringify({ Cookie: 'over18=yes' }),

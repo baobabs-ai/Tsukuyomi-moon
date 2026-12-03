@@ -75,4 +75,5 @@ export interface SyncConfig {
 
 export enum SyncType {
   Gist = 'gist',
+  Cloud = 'cloud',
 }

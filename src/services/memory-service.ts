@@ -895,6 +895,29 @@ export class MemoryService {
   }
 
   /**
+   * 记录已删除的 Memory 到活跃同步配置（防止远程同步恢复）
+   */
+  private static async recordDeletedMemory(bookId: string, memoryId: string): Promise<void> {
+    try {
+      const settingsStore = useSettingsStore();
+      const activeSync = settingsStore.activeSync ?? settingsStore.gistSync;
+      const deletedMemoryIds = [...(activeSync.deletedMemoryIds || [])];
+
+      if (!deletedMemoryIds.find((record) => record.id === memoryId)) {
+        deletedMemoryIds.push({ id: memoryId, bookId, deletedAt: Date.now() });
+        if (typeof settingsStore.updateActiveSync === 'function') {
+          await settingsStore.updateActiveSync({ deletedMemoryIds });
+        } else {
+          await settingsStore.updateGistSync({ deletedMemoryIds });
+        }
+      }
+    } catch {
+      // 记录删除记录失败不应阻止删除操作本身
+      console.warn(`[MemoryService] 记录 Memory ${memoryId} 的删除记录失败`);
+    }
+  }
+
+  /**
    * 删除 Memory
    */
   static async deleteMemory(bookId: string, memoryId: string): Promise<void> {
@@ -912,26 +935,7 @@ export class MemoryService {
       });
       EmbeddingQueue.cancel(memoryId);
 
-      // 记录到删除列表（防止远程同步恢复已删除的 Memory）
-      try {
-        const settingsStore = useSettingsStore();
-        const gistSync = settingsStore.gistSync;
-        const deletedMemoryIds = gistSync.deletedMemoryIds || [];
-
-        if (!deletedMemoryIds.find((record) => record.id === memoryId)) {
-          deletedMemoryIds.push({
-            id: memoryId,
-            bookId,
-            deletedAt: Date.now(),
-          });
-          await settingsStore.updateGistSync({
-            deletedMemoryIds,
-          });
-        }
-      } catch {
-        // 记录删除记录失败不应阻止删除操作本身
-        console.warn(`[MemoryService] 记录 Memory ${memoryId} 的删除记录失败`);
-      }
+      await this.recordDeletedMemory(bookId, memoryId);
 
       // 清除缓存
       const cacheKey = this.getCacheKey(bookId, memoryId);

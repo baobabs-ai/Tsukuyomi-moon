@@ -29,7 +29,9 @@ function notifications() {
   return add;
 }
 
-beforeEach(() => vi.stubGlobal('navigator', { locks: webLocksFixture() }));
+beforeEach(() =>
+  vi.stubGlobal('navigator', { locks: webLocksFixture(), languages: ['zh-CN'] }),
+);
 afterEach(() => {
   toastScope?.stop();
   useImportWorkspaceStore().dispose();

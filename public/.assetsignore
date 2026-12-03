@@ -1,0 +1,4 @@
+# Cloudflare Workers Static Assets enforces a 25 MiB per-file size limit.
+# @huggingface/transformers loads ONNX Runtime WASM from jsDelivr CDN at runtime,
+# so the unused 25.6 MiB fallback copy emitted by onnxruntime-web can be omitted.
+assets/ort-wasm-*.wasm

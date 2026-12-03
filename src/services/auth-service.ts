@@ -1,0 +1,153 @@
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  plan: string;
+  createdAt: number;
+}
+
+export interface AuthProviders {
+  google: boolean;
+}
+
+export interface AuthSessionResponse {
+  available: boolean;
+  authenticated: boolean;
+  user: AuthUser | null;
+  providers: AuthProviders;
+}
+
+export interface AuthMutationResult {
+  ok: boolean;
+  user?: AuthUser;
+  providers?: AuthProviders;
+  error?: string;
+  code?: string;
+}
+
+interface RawAuthError {
+  error?: string;
+  code?: string;
+}
+
+async function parseJsonSafe<T>(response: Response): Promise<T | null> {
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) return null;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export class AuthService {
+  static async getSession(): Promise<AuthSessionResponse> {
+    try {
+      const response = await fetch('/api/auth/me', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (response.status === 404) {
+        return {
+          available: false,
+          authenticated: false,
+          user: null,
+          providers: { google: false },
+        };
+      }
+      const data = await parseJsonSafe<{
+        authenticated?: boolean;
+        user?: AuthUser | null;
+        providers?: AuthProviders;
+      }>(response);
+      if (!response.ok || !data || typeof data.authenticated !== 'boolean') {
+        return {
+          available: false,
+          authenticated: false,
+          user: null,
+          providers: { google: false },
+        };
+      }
+      return {
+        available: true,
+        authenticated: data.authenticated,
+        user: data.user ?? null,
+        providers: data.providers ?? { google: false },
+      };
+    } catch {
+      return {
+        available: false,
+        authenticated: false,
+        user: null,
+        providers: { google: false },
+      };
+    }
+  }
+
+  static async register(input: {
+    email: string;
+    password: string;
+    displayName?: string;
+  }): Promise<AuthMutationResult> {
+    return this.postAuth('/api/auth/register', input);
+  }
+
+  static async login(input: { email: string; password: string }): Promise<AuthMutationResult> {
+    return this.postAuth('/api/auth/login', input);
+  }
+
+  static async logout(): Promise<boolean> {
+    try {
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  static getGoogleAuthUrl(): string {
+    return '/api/auth/google';
+  }
+
+  private static async postAuth(
+    endpoint: string,
+    payload: Record<string, unknown>,
+  ): Promise<AuthMutationResult> {
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await parseJsonSafe<
+        { user?: AuthUser; providers?: AuthProviders } & RawAuthError
+      >(response);
+      if (!response.ok || !data?.user) {
+        return {
+          ok: false,
+          ...(data?.error ? { error: data.error } : {}),
+          ...(data?.code ? { code: data.code } : {}),
+        };
+      }
+      return {
+        ok: true,
+        user: data.user,
+        ...(data.providers ? { providers: data.providers } : {}),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Network error',
+        code: 'NETWORK_ERROR',
+      };
+    }
+  }
+}

@@ -108,7 +108,10 @@ export class GlobalConfig {
    */
   static getGistSyncSnapshot(): SyncConfig | undefined {
     const settingsStore = this.tryGetSettingsStore();
-    return settingsStore ? ((settingsStore as any).gistSync as SyncConfig | undefined) : undefined;
+    if (!settingsStore) return undefined;
+    return ((settingsStore as any).activeSync ?? (settingsStore as any).gistSync) as
+      | SyncConfig
+      | undefined;
   }
 
   /**

@@ -1,7 +1,10 @@
 import {
+  createDefaultCloudSyncConfig,
   createDefaultGistSyncConfig,
-  mergeGistSyncConfig,
+  createDefaultSyncConfig,
+  mergeSyncConfig,
   patchGistSyncConfig,
+  patchSyncConfigByType,
 } from 'src/services/sync-config-persistence';
 import { defineStore, acceptHMRUpdate } from 'pinia';
 import { toRaw } from 'vue';
@@ -90,8 +93,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   taskDefaultModelsUpdatedAt: {},
   apiKeysUpdatedAt: {},
   lastOpenedSettingsTab: GENERAL_SETTINGS_TAB,
-  proxyEnabled: true,
-  proxyUrl: DEFAULT_PROXY_LIST[0]!.url,
+  proxyEnabled: false,
+  proxyUrl: '',
   // 已退役字段：保留默认值，使经同步读取设置的旧版本行为不变
   proxyAutoSwitch: true,
   proxyAutoAddMapping: true,
@@ -309,6 +312,20 @@ async function applySyncEmbeddingGate(shouldPause: boolean): Promise<void> {
   }
 }
 
+function normalizeStoredSyncConfig(raw: Record<string, unknown>): SyncConfig {
+  const syncType = raw.syncType === SyncType.Cloud ? SyncType.Cloud : SyncType.Gist;
+  const base = createDefaultSyncConfig(syncType);
+  return {
+    ...base,
+    ...raw,
+    syncType,
+    syncParams: {
+      ...base.syncParams,
+      ...((raw.syncParams as Record<string, unknown>) || {}),
+    },
+  } as SyncConfig;
+}
+
 /**
  * 从 LocalStorage 加载同步配置（向后兼容）
  */
@@ -322,17 +339,9 @@ function loadSyncFromLocalStorage(): SyncConfig[] {
     if (stored) {
       const syncs = JSON.parse(stored);
       if (Array.isArray(syncs)) {
-        return syncs.map((syncConfig) => {
-          const base = createDefaultGistSyncConfig();
-          return {
-            ...base,
-            ...syncConfig,
-            syncParams: {
-              ...base.syncParams,
-              ...(syncConfig.syncParams || {}),
-            },
-          };
-        });
+        return syncs.map((syncConfig) =>
+          normalizeStoredSyncConfig((syncConfig ?? {}) as Record<string, unknown>),
+        );
       }
     }
   } catch (error) {
@@ -350,16 +359,9 @@ async function loadSyncFromDB(): Promise<SyncConfig[]> {
     const stored = await db.getAll('sync-configs');
     // stored 形如 [{ id: 'sync-gist', ...SyncConfig }]
     return (stored as unknown as Array<Record<string, unknown>>).map((item) => {
-      const { id: _id, ...raw } = item as any;
-      const base = createDefaultGistSyncConfig();
-      return {
-        ...base,
-        ...raw,
-        syncParams: {
-          ...base.syncParams,
-          ...((raw.syncParams as Record<string, unknown>) || {}),
-        },
-      } as SyncConfig;
+      const { id: _id, ...raw } = item;
+      void _id;
+      return normalizeStoredSyncConfig(raw);
     });
   } catch (error) {
     console.error('Failed to load sync configs from IndexedDB:', error);
@@ -550,6 +552,26 @@ export const useSettingsStore = defineStore('settings', {
     },
 
     /**
+     * 获取云端账号书库同步配置
+     */
+    cloudSync: (state): SyncConfig => {
+      const cloudSync = state.syncs.find((sync) => sync.syncType === SyncType.Cloud);
+      return cloudSync ?? createDefaultCloudSyncConfig();
+    },
+
+    /**
+     * 当前生效的同步配置：已登录且启用云端同步时优先使用云端账号，否则回退到 Gist 同步
+     */
+    activeSync: (state): SyncConfig => {
+      const cloudSync = state.syncs.find((sync) => sync.syncType === SyncType.Cloud);
+      if (cloudSync?.enabled && cloudSync.syncParams.userId) {
+        return cloudSync;
+      }
+      const gistSync = state.syncs.find((sync) => sync.syncType === SyncType.Gist);
+      return gistSync ?? createDefaultGistSyncConfig();
+    },
+
+    /**
      * 获取外部 Agent / MCP 与 WebMCP 设备本地配置
      */
     agentMcp: (state): AgentMcpSettings => {
@@ -561,6 +583,10 @@ export const useSettingsStore = defineStore('settings', {
      * 旧数据缺失时返回 { active: false }
      */
     forceSyncMode: (state): NonNullable<SyncConfig['forceSyncMode']> => {
+      const cloudSync = state.syncs.find((sync) => sync.syncType === SyncType.Cloud);
+      if (cloudSync?.enabled && cloudSync.syncParams.userId) {
+        return cloudSync.forceSyncMode ?? { active: false };
+      }
       const gistSync = state.syncs.find((sync) => sync.syncType === SyncType.Gist);
       return gistSync?.forceSyncMode ?? { active: false };
     },
@@ -1132,19 +1158,20 @@ export const useSettingsStore = defineStore('settings', {
     },
 
     /**
-     * 更新 Gist 同步配置
+     * 按类型更新同步配置（Gist 或 Cloud）
      */
-    async updateGistSync(updates: Partial<SyncConfig>): Promise<void> {
-      const index = this.syncs.findIndex((sync) => sync.syncType === SyncType.Gist);
+    async updateSyncByType(syncType: SyncType, updates: Partial<SyncConfig>): Promise<void> {
+      const index = this.syncs.findIndex((sync) => sync.syncType === syncType);
       const existingConfig = index >= 0 ? this.syncs[index] : undefined;
       const cleanUpdates = cloneDeep(toRaw(updates));
-      let updatedConfig = mergeGistSyncConfig(existingConfig, cleanUpdates);
+      let updatedConfig = mergeSyncConfig(existingConfig, cleanUpdates, syncType);
       try {
-        updatedConfig = await patchGistSyncConfig(
-          await getDB(),
-          cleanUpdates,
-          cloneDeep(toRaw(existingConfig)),
-        );
+        const db = await getDB();
+        const fallback = cloneDeep(toRaw(existingConfig));
+        updatedConfig =
+          syncType === SyncType.Gist
+            ? await patchGistSyncConfig(db, cleanUpdates, fallback)
+            : await patchSyncConfigByType(db, syncType, cleanUpdates, fallback);
       } catch (error) {
         console.error('Failed to patch sync config in IndexedDB:', error);
         throw error;
@@ -1166,6 +1193,49 @@ export const useSettingsStore = defineStore('settings', {
       await Promise.resolve();
     },
 
+    /**
+     * 更新 Gist 同步配置
+     */
+    async updateGistSync(updates: Partial<SyncConfig>): Promise<void> {
+      await this.updateSyncByType(SyncType.Gist, updates);
+    },
+
+    /**
+     * 更新云端账号书库同步配置
+     */
+    async updateCloudSync(updates: Partial<SyncConfig>): Promise<void> {
+      await this.updateSyncByType(SyncType.Cloud, updates);
+    },
+
+    /**
+     * 更新当前生效的同步配置（云端已登录且启用时写云端，否则写 Gist）
+     */
+    async updateActiveSync(updates: Partial<SyncConfig>): Promise<void> {
+      await this.updateSyncByType(this.activeSync.syncType, updates);
+    },
+
+    /**
+     * 设置云端同步启用状态
+     */
+    async setCloudSyncEnabled(enabled: boolean): Promise<void> {
+      await this.updateCloudSync({ enabled });
+    },
+
+    /**
+     * 退出登录时重置本设备应用设置（保留界面语言），避免前一位用户的设置残留
+     */
+    async resetLocalSettingsForSignOut(preserveLocale?: AppLocale): Promise<void> {
+      const next: AppSettings = {
+        ...cloneDeep(DEFAULT_SETTINGS),
+        ...(preserveLocale ? { uiLocale: preserveLocale } : {}),
+        lastEdited: new Date(0),
+      };
+      await saveSettingsToDB(next);
+      this.settings = next;
+      this.syncs = [];
+      await saveSyncToDB([]);
+    },
+
     /** 刷新其他事务已提交的同步配置，不能再次保存旧缓存。 */
     async reloadSyncConfigs(): Promise<void> {
       this.syncs = await loadSyncFromDB();
@@ -1182,7 +1252,8 @@ export const useSettingsStore = defineStore('settings', {
      * 的墓碑修剪规则，避免临界点出现"本地清空但 manifest 仍带墓碑"的漂移。
      */
     async cleanupOldDeletionRecords(daysToKeep = TOMBSTONE_TTL_DAYS): Promise<void> {
-      const config = this.syncs.find((sync) => sync.syncType === SyncType.Gist);
+      const targetType = this.activeSync.syncType;
+      const config = this.syncs.find((sync) => sync.syncType === targetType);
       if (!config) return;
 
       const ttlMs = daysToKeep * 24 * 60 * 60 * 1000;
@@ -1215,7 +1286,7 @@ export const useSettingsStore = defineStore('settings', {
       console.debug(
         `[settings] cleanupOldDeletionRecords 修剪 ${prunedCount} 条记录 (cutoff=${new Date(cutoffTime).toISOString()})`,
       );
-      await this.updateGistSync(updates);
+      await this.updateSyncByType(targetType, updates);
     },
 
     /**
@@ -1227,22 +1298,15 @@ export const useSettingsStore = defineStore('settings', {
 
     /**
      * 文件导入（且导入文件没有 sync 字段）后，移除指向被导入条目的「主动传播删除」记录，
-     * 避免下次同步把刚导入的内容再次删除；其他尚未传播的删除照常保留（一次 updateGistSync 调用）。
-     *
-     * 涉及字段：
-     *   - `deletedNovelIds`        → 写入 manifest.tombstones["novel:<id>"]
-     *   - `deletedModelIds`        → 上传合并时过滤远端模型
-     *   - `deletedMemoryIds`       → 写入 memories envelope.tombstones（v3+ 主动传播）
-     *   - `knownRemoteTombstones`  → 与上面合并进 manifest.tombstones（novel / chapters 按导入书籍、memories 按导入 Memory 所属书籍清理）
-     *
-     * 保留字段（仅本地过滤、不主动跨设备传播）：deletedCoverIds / deletedCoverUrls
+     * 避免下次同步把刚导入的内容再次删除；其他尚未传播的删除照常保留。
      */
     async clearImportedDeletionPropagationState(
       data: Partial<NonNullable<ImportResult['data']>>,
     ): Promise<void> {
-      const config = this.syncs.find((sync) => sync.syncType === SyncType.Gist);
+      const targetType = this.activeSync.syncType;
+      const config = this.syncs.find((sync) => sync.syncType === targetType);
       if (!config) return;
-      await this.updateGistSync(pruneDeletionStateForImport(config, data));
+      await this.updateSyncByType(targetType, pruneDeletionStateForImport(config, data));
     },
 
     /**
@@ -1270,60 +1334,74 @@ export const useSettingsStore = defineStore('settings', {
 
     /**
      * 更新最后同步时间
-     * @param timestamp 显式时间戳；同步执行器应传入本地快照构建时刻，
-     *   而不是上传完成时刻——否则上传期间的本地新增/编辑会因
-     *   lastEdited < lastSyncTime 在下轮合并中被误判为"远端已删除"
      */
-    async updateLastSyncTime(timestamp?: number): Promise<void> {
-      await this.updateGistSync({ lastSyncTime: timestamp ?? Date.now() });
+    async updateLastSyncTime(timestamp?: number, targetType?: SyncType): Promise<void> {
+      const type = targetType ?? this.activeSync.syncType;
+      await this.updateSyncByType(type, { lastSyncTime: timestamp ?? Date.now() });
     },
 
     /**
-     * 更新上次远程 Gist 响应的 ETag（用于条件 GET 与伪 CAS）
+     * 更新上次远程响应的 ETag（用于条件 GET 与 CAS）
      */
-    async updateLastRemoteETag(etag: string): Promise<void> {
-      const gistId = this.gistSync.syncParams.gistId?.trim();
+    async updateLastRemoteETag(etag: string, targetType?: SyncType): Promise<void> {
+      const type = targetType ?? this.activeSync.syncType;
+      const gistId = type === SyncType.Gist ? this.gistSync.syncParams.gistId?.trim() : undefined;
       const verifiedUpdate =
         gistId && isPrivateGistVerified(gistId) ? { verifiedPrivateGistId: gistId } : {};
-      await this.updateGistSync({ lastRemoteETag: etag, ...verifiedUpdate });
+      await this.updateSyncByType(type, { lastRemoteETag: etag, ...verifiedUpdate });
     },
 
     /**
      * 更新已知的远程 manifest 哈希表（entryKey -> hash）
      */
-    async updateKnownRemoteHashes(hashes: Record<string, string>): Promise<void> {
-      await this.updateGistSync({ knownRemoteHashes: hashes });
+    async updateKnownRemoteHashes(
+      hashes: Record<string, string>,
+      targetType?: SyncType,
+    ): Promise<void> {
+      await this.updateSyncByType(targetType ?? this.activeSync.syncType, {
+        knownRemoteHashes: hashes,
+      });
     },
 
     async updateLocalSyncCheckpoint(
       checkpoint: NonNullable<SyncConfig['localSyncCheckpoint']>,
+      targetType?: SyncType,
     ): Promise<void> {
-      await this.updateGistSync({ localSyncCheckpoint: checkpoint });
+      await this.updateSyncByType(targetType ?? this.activeSync.syncType, {
+        localSyncCheckpoint: checkpoint,
+      });
     },
 
-    async updateKnownRemoteSchemaVersion(version: number): Promise<void> {
+    async updateKnownRemoteSchemaVersion(version: number, targetType?: SyncType): Promise<void> {
       if (!Number.isSafeInteger(version) || version < 1)
         throw new Error('INVALID_MANIFEST_VERSION');
-      await this.updateGistSync({ knownRemoteSchemaVersion: version });
+      await this.updateSyncByType(targetType ?? this.activeSync.syncType, {
+        knownRemoteSchemaVersion: version,
+      });
     },
 
     /**
      * 更新已知的远程 manifest 条目元数据（entryKey -> { hash, chunks }）
-     *
-     * 与 updateKnownRemoteHashes 相比，额外记录每条目的 chunks 数；
-     * 上传流程用它枚举每个 entry 在 Gist 上的所有文件名，避免删除/chunk 迁移后留下孤儿文件。
      */
     async updateKnownRemoteEntries(
       entries: Record<string, { hash: string; chunks?: number }>,
+      targetType?: SyncType,
     ): Promise<void> {
-      await this.updateGistSync({ knownRemoteEntries: entries });
+      await this.updateSyncByType(targetType ?? this.activeSync.syncType, {
+        knownRemoteEntries: entries,
+      });
     },
 
     /**
      * 更新已知的远程 manifest 墓碑表（entryKey -> deletedAt ISO）
      */
-    async updateKnownRemoteTombstones(tombstones: Record<string, string>): Promise<void> {
-      await this.updateGistSync({ knownRemoteTombstones: tombstones });
+    async updateKnownRemoteTombstones(
+      tombstones: Record<string, string>,
+      targetType?: SyncType,
+    ): Promise<void> {
+      await this.updateSyncByType(targetType ?? this.activeSync.syncType, {
+        knownRemoteTombstones: tombstones,
+      });
     },
 
     /**
@@ -1337,8 +1415,10 @@ export const useSettingsStore = defineStore('settings', {
         operationId?: string;
       },
       expectedOperationId?: string,
+      targetType?: SyncType,
     ): Promise<void> {
-      const current = this.gistSync.forceSyncMode;
+      const type = targetType ?? this.activeSync.syncType;
+      const current = (type === SyncType.Cloud ? this.cloudSync : this.gistSync).forceSyncMode;
       if (expectedOperationId !== undefined && current?.operationId !== expectedOperationId) return;
       if (partial.operationId !== undefined && !partial.operationId.trim())
         throw new Error('INVALID_FORCE_OPERATION');
@@ -1351,14 +1431,14 @@ export const useSettingsStore = defineStore('settings', {
             ...(partial.lastFailedAt !== undefined ? { lastFailedAt: partial.lastFailedAt } : {}),
           }
         : { active: false };
-      await this.updateGistSync({ forceSyncMode: next });
+      await this.updateSyncByType(type, { forceSyncMode: next });
     },
 
     /**
      * 设置同步间隔（毫秒）
      * 如果设置为 0，则禁用自动同步
      */
-    async setSyncInterval(intervalMs: number): Promise<void> {
+    async setSyncInterval(intervalMs: number, targetType?: SyncType): Promise<void> {
       if (intervalMs < 0) {
         intervalMs = 0;
       }
@@ -1367,7 +1447,9 @@ export const useSettingsStore = defineStore('settings', {
       if (intervalMs > maxInterval) {
         intervalMs = maxInterval;
       }
-      await this.updateGistSync({ syncInterval: intervalMs });
+      await this.updateSyncByType(targetType ?? this.activeSync.syncType, {
+        syncInterval: intervalMs,
+      });
     },
 
     /**
@@ -1457,16 +1539,9 @@ export const useSettingsStore = defineStore('settings', {
      * 导入同步配置（用于导入）
      */
     async importSyncs(syncs: SyncConfig[]): Promise<void> {
-      this.syncs = syncs.map((syncConfig) => {
-        return {
-          ...createDefaultGistSyncConfig(),
-          ...syncConfig,
-          syncParams: {
-            ...createDefaultGistSyncConfig().syncParams,
-            ...(syncConfig.syncParams || {}),
-          },
-        };
-      });
+      this.syncs = syncs.map((syncConfig) =>
+        normalizeStoredSyncConfig((syncConfig ?? {}) as unknown as Record<string, unknown>),
+      );
       await saveSyncToDB(this.syncs);
       await Promise.resolve();
     },

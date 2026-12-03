@@ -11,6 +11,7 @@ import type { Novel } from 'src/models/novel';
 import { useMainNavActive, type MainNavTab } from 'src/composables/useMainNavActive';
 import { isNavTabEnabled } from 'src/constants/features';
 import { useIssueReportUrl } from 'src/composables/useIssueReportUrl';
+import { READER_SITE_URL } from 'src/utils/project-links';
 
 interface Props {
   collapsed?: boolean;
@@ -135,6 +136,12 @@ const topItems = computed<MenuItem[]>(() => toMenuItems(topNav.value));
 const bottomItems = computed<MenuItem[]>(() => [
   ...toMenuItems(bottomNav.value),
   {
+    label: i18nT('libraryUi.readerSite'),
+    icon: 'pi pi-globe',
+    url: READER_SITE_URL,
+    target: '_blank',
+  },
+  {
     label: i18nT('libraryUi.reportIssue'),
     icon: issueReportIcon,
     url: issueReportUrl.value,
@@ -180,6 +187,16 @@ const bottomItems = computed<MenuItem[]>(() => [
       >
         <i :class="item.icon" aria-hidden="true" />
       </button>
+      <a
+        class="side-rail-item"
+        :href="READER_SITE_URL"
+        target="_blank"
+        rel="noopener noreferrer"
+        :aria-label="i18nT('libraryUi.readerSite')"
+        :title="i18nT('libraryUi.readerSite')"
+      >
+        <i class="pi pi-globe" aria-hidden="true" />
+      </a>
       <a
         class="side-rail-item"
         :href="issueReportUrl"

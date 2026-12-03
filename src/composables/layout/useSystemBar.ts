@@ -16,7 +16,7 @@ export function useSystemBar() {
   const { unreadCount } = useToastHistory();
   const settingsStore = useSettingsStore();
 
-  const gistSync = computed(() => settingsStore.gistSync);
+  const gistSync = computed(() => settingsStore.activeSync ?? settingsStore.gistSync);
   const isSyncing = computed(() => settingsStore.isSyncing);
   // 非视觉的同步计算（pendingCount / nextSyncTime）从共享 helper 读取，规则只维护一处
   const { pendingCount, hasPendingChanges, nextSyncTime } = useSyncComputations();
