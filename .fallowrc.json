@@ -13,6 +13,8 @@
     "src-electron/electron-main.ts",
     "src-electron/electron-preload.ts",
     "scripts/**/*.ts",
+    "worker/index.ts",
+    "worker/**/*.test.ts",
     "src/__tests__/**",
     "src/**/*.test.ts"
   ],

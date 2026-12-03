@@ -14,9 +14,11 @@ import SyncPendingList from 'src/components/sync/SyncPendingList.vue';
 import SyncRestoreDialog from 'src/components/sync/SyncRestoreDialog.vue';
 import { SyncPanelCloseKey } from 'src/components/sync/sync-panel-injection';
 import { useSettingsStore } from 'src/stores/settings';
+import { useAuthStore } from 'src/stores/auth';
 import { useAIModelsStore } from 'src/stores/ai-models';
 import { useBooksStore } from 'src/stores/books';
 import { useUiStore } from 'src/stores/ui';
+import { SyncType } from 'src/models/sync';
 import { useToastWithHistory } from 'src/composables/useToastHistory';
 import { formatRelativeTime } from 'src/utils/format';
 import { useGistSync } from 'src/composables/useGistUploadWithConflictCheck';
@@ -28,6 +30,7 @@ import { useI18n } from 'vue-i18n';
 const { t } = useI18n();
 
 const settingsStore = useSettingsStore();
+const authStore = useAuthStore();
 const aiModelsStore = useAIModelsStore();
 const booksStore = useBooksStore();
 const uiStore = useUiStore();
@@ -137,13 +140,27 @@ const handleRestoreDialogVisibleChange = (next: boolean) => {
   }
 };
 
+const isCloudSync = computed(() => gistSync.value.syncType === SyncType.Cloud);
+const showSignInCta = computed(
+  () => !gistSync.value.enabled && authStore.backendAvailable && !authStore.isAuthenticated,
+);
+const openCloudSignIn = () => {
+  closePanel?.();
+  authStore.openDialog('login');
+};
+
 const syncData = async () => {
   if (isRestoringRevision.value) {
     return;
   }
 
   const config = gistSync.value;
-  if (!config.enabled || !config.syncParams.username || !config.secret) {
+  const isReady =
+    config.syncType === SyncType.Cloud
+      ? config.enabled && Boolean(config.syncParams.userId)
+      : config.enabled && Boolean(config.syncParams.username) && Boolean(config.secret);
+
+  if (!isReady) {
     toast.add({
       severity: 'warn',
       summary: t('syncUi.panel.syncFailed'),
@@ -154,6 +171,9 @@ const syncData = async () => {
   }
 
   const items = await sync();
+  if (config.syncType === SyncType.Cloud) {
+    void authStore.refreshCloudStatus();
+  }
 
   if (items.length > 0) {
     restorableItems.value = items;
@@ -250,6 +270,10 @@ const onSyncButtonClick = () => {
         </span>
       </div>
 
+      <div v-if="isCloudSync && authStore.user" class="text-xs text-moon/70">
+        {{ t('authUi.cloudSection.providerCloud') }} · {{ authStore.user.email }}
+      </div>
+
       <div>
         <label class="text-xs text-moon/60">{{ t('syncUi.panel.lastSync') }}</label>
         <p class="text-sm text-moon/90 mt-1">
@@ -259,9 +283,18 @@ const onSyncButtonClick = () => {
 
       <SyncNextTime :enabled="gistSync.enabled" :next-sync-time="nextSyncTime" :now-ms="nowMs" />
 
-      <div v-if="!gistSync.enabled">
+      <div v-if="!gistSync.enabled" class="space-y-2">
         <p class="text-sm text-moon/60">{{ t('syncUi.panel.disabled') }}</p>
         <p class="text-xs text-moon/50 mt-1">{{ t('syncUi.panel.enableHint') }}</p>
+        <Button
+          v-if="showSignInCta"
+          :label="t('authUi.cloudSection.panelSignIn')"
+          icon="pi pi-user"
+          size="small"
+          outlined
+          class="w-full"
+          @click="openCloudSignIn"
+        />
       </div>
 
       <div v-if="showProgress" class="pt-2 border-t border-white/10">

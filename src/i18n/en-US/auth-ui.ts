@@ -1,0 +1,96 @@
+export default {
+  authUi: {
+    signIn: 'Sign in',
+    createAccount: 'Create account',
+    account: 'Account',
+    accountTitle: 'Your cloud account',
+    signInTitle: 'Sign in to Cloud Library',
+    registerTitle: 'Create your Cloud Library account',
+    signInSubtitle:
+      'Access your private translated library, glossaries, memories, and settings across devices.',
+    registerSubtitle:
+      'Keep your own private catalog of books synced securely to the cloud across all your devices.',
+    email: 'Email',
+    emailPlaceholder: "you{'@'}example.com",
+    password: 'Password',
+    passwordPlaceholder: 'At least 8 characters',
+    displayName: 'Display name (optional)',
+    displayNamePlaceholder: 'How should we address you?',
+    signInAction: 'Sign in',
+    registerAction: 'Create account',
+    continueWithGoogle: 'Continue with Google',
+    orDivider: 'or',
+    switchToRegister: 'New here? Create an account',
+    switchToLogin: 'Already have an account? Sign in',
+    planLabel: 'Plan',
+    planFree: 'Free (BYOK)',
+    cloudStorage: 'Cloud storage',
+    storageUsage: '{used} / {quota} · {entries} entries',
+    syncNow: 'Sync now',
+    openSyncSettings: 'Sync settings',
+    signOut: 'Sign out',
+    syncAndSignOut: 'Sync & sign out',
+    signOutAnyway: 'Sign out without syncing',
+    pendingSignOutWarning:
+      'You have {count} unsynced local change(s). Signing out clears local workspace data on this device so other users cannot see your library.',
+    signOutClearsNote:
+      'Signing out removes your local books from this browser. Your cloud library stays backed up in your account. API keys are never uploaded, so you will re-enter them on this device after signing in again.',
+    signedInSummary: 'Signed in',
+    signedInDetail: 'Welcome, {name}. Cloud library sync is active.',
+    registeredSummary: 'Account created',
+    registeredDetail: 'Welcome, {name}. Your local workspace is now syncing to your cloud library.',
+    signedOutSummary: 'Signed out',
+    signedOutDetail: 'Local workspace data was cleared from this browser.',
+    accountSwitchedSummary: 'Switched account',
+    accountSwitchedDetail: "The previous account's local data was removed from this browser.",
+    cloudSection: {
+      title: 'Cloud library account',
+      description:
+        'Sync your private book catalog, translations, glossaries, and memories automatically across devices—no GitHub token required.',
+      signedOutHint:
+        'Sign in or create a free account to back up your workspace privately in the cloud.',
+      signedInAs: 'Signed in as {email}',
+      enable: 'Enable cloud library sync',
+      autoSync: 'Enable automatic cloud sync',
+      interval: 'Auto sync interval (minutes)',
+      intervalHint: 'Syncs automatically every {minutes} minutes',
+      lastSync: 'Last synced: {time}',
+      activeNote: 'Cloud library sync is active and used as your primary sync provider.',
+      keysStayLocal:
+        'Your model API keys, custom headers, and Tavily/Firecrawl keys stay on this device and are never uploaded to the cloud library.',
+      gistAdvancedTitle: 'GitHub Gist sync (Advanced / Self-hosted)',
+      gistOverriddenHint:
+        'Cloud library sync is currently active. Disable cloud sync or sign out to use GitHub Gist as your primary sync provider.',
+      deleteTitle: 'Delete cloud library data',
+      deleteDescription:
+        'Permanently deletes all synced books and data stored in your cloud account. Your account stays active and local data is unaffected.',
+      deleteButton: 'Delete cloud data',
+      deleteConfirmHeader: 'Confirm cloud data deletion',
+      deleteConfirmMessage:
+        'Permanently delete all synced data in your cloud library? Local books in this browser are kept and cloud sync will be turned off so they are not re-uploaded. This cannot be undone.',
+      deleteSucceeded: 'Cloud library data deleted',
+      deleteSucceededDetail:
+        'Cloud sync was turned off so your local books are not re-uploaded. Turn it back on whenever you want a fresh cloud backup.',
+      deleteFailed: 'Could not delete cloud library data',
+      panelSignIn: 'Sign in for Cloud Sync',
+      providerCloud: 'Cloud Library',
+      providerGist: 'GitHub Gist',
+    },
+    errors: {
+      invalidEmail: 'Please enter a valid email address.',
+      passwordTooShort: 'Password must be at least 8 characters.',
+      sessionExpired: 'Your session expired. Sign in again to continue syncing.',
+      quotaExceeded: 'Cloud library storage quota exceeded.',
+      cloudApiError: 'Cloud sync error {status}: {detail}',
+      authFailed: 'Authentication failed. Please check your credentials and try again.',
+      oauthCancelled: 'Google sign-in was cancelled.',
+      oauthExpired: 'Google sign-in expired. Please try again.',
+      oauthFailed: 'Google sign-in failed. Please try again.',
+      oauthAccountExists: 'An account with this email already exists. Sign in with your email and password instead.',
+      syncBeforeSignOutFailed:
+        'Sync did not finish, so you are still signed in and nothing was removed. Fix the sync error and try again, or choose "Sign out without syncing".',
+      signOutFailed:
+        'Could not reach the server to end your session. You are still signed in and your local data was kept. Check your connection and try again.',
+    },
+  },
+};

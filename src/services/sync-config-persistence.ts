@@ -10,12 +10,16 @@ interface ConfigStore {
   put(value: StoredConfig): Promise<string>;
 }
 
-export function createDefaultGistSyncConfig(): SyncConfig {
+const DEFAULT_CLOUD_SYNC_INTERVAL_MS = 120_000;
+const DEFAULT_GIST_SYNC_INTERVAL_MS = 300_000;
+
+export function createDefaultSyncConfig(syncType: SyncType = SyncType.Gist): SyncConfig {
   return {
     enabled: false,
     lastSyncTime: 0,
-    syncInterval: 300000,
-    syncType: SyncType.Gist,
+    syncInterval:
+      syncType === SyncType.Cloud ? DEFAULT_CLOUD_SYNC_INTERVAL_MS : DEFAULT_GIST_SYNC_INTERVAL_MS,
+    syncType,
     syncParams: {},
     secret: '',
     apiEndpoint: '',
@@ -28,11 +32,20 @@ export function createDefaultGistSyncConfig(): SyncConfig {
   };
 }
 
-export function mergeGistSyncConfig(
+export function createDefaultGistSyncConfig(): SyncConfig {
+  return createDefaultSyncConfig(SyncType.Gist);
+}
+
+export function createDefaultCloudSyncConfig(): SyncConfig {
+  return createDefaultSyncConfig(SyncType.Cloud);
+}
+
+export function mergeSyncConfig(
   existing: SyncConfig | undefined,
   updates: Partial<SyncConfig>,
+  syncType: SyncType = existing?.syncType ?? updates.syncType ?? SyncType.Gist,
 ): SyncConfig {
-  const defaults = createDefaultGistSyncConfig();
+  const defaults = createDefaultSyncConfig(syncType);
   const defined = Object.fromEntries(
     Object.entries(updates).filter(([, value]) => value !== undefined),
   );
@@ -40,6 +53,7 @@ export function mergeGistSyncConfig(
     ...defaults,
     ...existing,
     ...defined,
+    syncType,
     syncParams: { ...defaults.syncParams, ...existing?.syncParams, ...updates.syncParams },
   };
   delete merged.lastRemoteUpdatedAt;
@@ -55,7 +69,9 @@ export async function mergeBookDeletionRecords(
   if (!bookIds.length) return;
   if (!Number.isFinite(deletedAt) || bookIds.some((id) => !id))
     throw new Error('INVALID_DELETION: 删除记录无效');
-  let configs = (await store.getAll()).filter((config) => config.syncType === SyncType.Gist);
+  let configs = (await store.getAll()).filter(
+    (config) => config.syncType === SyncType.Gist || config.syncType === SyncType.Cloud,
+  );
   if (!configs.length) configs = [{ ...createDefaultGistSyncConfig(), id: 'sync-gist' }];
   for (const config of configs) {
     const records = new Map((config.deletedNovelIds ?? []).map((record) => [record.id, record]));
@@ -67,17 +83,26 @@ export async function mergeBookDeletionRecords(
 }
 
 /** 只补调用方明确提供的字段，不用旧页面的整份配置覆盖数据库。 */
-export async function patchGistSyncConfig(
+export async function patchSyncConfigByType(
   db: IDBPDatabase<TsukuyomiDB>,
+  syncType: SyncType,
   updates: Partial<SyncConfig>,
   fallback?: SyncConfig,
 ): Promise<SyncConfig> {
   const tx = db.transaction('sync-configs', 'readwrite');
   return completeIdbTransaction(tx, async () => {
-    const stored = (await tx.store.getAll()).find((config) => config.syncType === SyncType.Gist);
-    const merged = mergeGistSyncConfig(stored ?? fallback, updates);
+    const stored = (await tx.store.getAll()).find((config) => config.syncType === syncType);
+    const merged = mergeSyncConfig(stored ?? fallback, updates, syncType);
     const { id: _id, ...config } = merged as StoredConfig;
-    await tx.store.put({ ...config, id: stored?.id ?? 'sync-gist' });
+    await tx.store.put({ ...config, id: stored?.id ?? `sync-${syncType}` });
     return config;
   });
+}
+
+export async function patchGistSyncConfig(
+  db: IDBPDatabase<TsukuyomiDB>,
+  updates: Partial<SyncConfig>,
+  fallback?: SyncConfig,
+): Promise<SyncConfig> {
+  return patchSyncConfigByType(db, SyncType.Gist, updates, fallback);
 }

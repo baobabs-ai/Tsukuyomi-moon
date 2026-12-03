@@ -198,3 +198,60 @@ export function stripAppSettingsLocalFields(
     ...(memoryInjection ? { memoryInjection } : {}),
   };
 }
+
+/**
+ * Cloud Sync (Salted Fish hosted library) is bring-your-own-key: provider credentials must never
+ * reach the hosted backend. Model `apiKey` is blanked and `customHeaders` (which commonly carry
+ * `Authorization` / `x-api-key`) are dropped before hashing and upload, so the cloud manifest hash
+ * and the uploaded bytes are both credential-free. GitHub Gist sync is the user's own storage and
+ * keeps its existing behaviour.
+ */
+export function stripAIModelCredentials(model: AIModel): AIModel {
+  if (!model || typeof model !== 'object') return model;
+  const { customHeaders: _headers, ...rest } = model;
+  return { ...rest, apiKey: '' };
+}
+
+/** Removes third-party service keys (Tavily / Firecrawl) and their edit timestamps. */
+export function stripAppSettingsCredentials<T extends AppSettings>(settings: T): T {
+  if (!settings || typeof settings !== 'object') return settings;
+  const {
+    tavilyApiKey: _tavily,
+    firecrawlApiKey: _firecrawl,
+    apiKeysUpdatedAt: _updatedAt,
+    ...rest
+  } = settings;
+  return rest as T;
+}
+
+/** Applies both credential strips to an upload / fingerprint input. */
+export function stripCloudCredentials<
+  T extends { appSettings: AppSettings; aiModels: AIModel[] },
+>(input: T): T {
+  return {
+    ...input,
+    appSettings: stripAppSettingsCredentials(input.appSettings),
+    aiModels: input.aiModels.map(stripAIModelCredentials),
+  };
+}
+
+/**
+ * Merges this device's credentials back onto credential-free models downloaded from Cloud Sync,
+ * matching by model id. Models that only exist remotely stay keyless until the user adds a key.
+ */
+export function restoreLocalModelCredentials(
+  remoteModels: AIModel[],
+  localModels: readonly AIModel[],
+): AIModel[] {
+  const localById = new Map(localModels.map((model) => [model.id, model]));
+  return remoteModels.map((remote) => {
+    const local = localById.get(remote.id);
+    if (!local) return remote;
+    const { customHeaders: _remoteHeaders, ...rest } = remote;
+    return {
+      ...rest,
+      apiKey: local.apiKey,
+      ...(local.customHeaders !== undefined ? { customHeaders: { ...local.customHeaders } } : {}),
+    };
+  });
+}

@@ -4,6 +4,7 @@ import './setup';
 import axios from 'axios';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { KakuyomuScraper } from '../services/scraper/scrapers/kakuyomu-scraper';
 import { NcodeSyosetuScraper } from '../services/scraper/scrapers/ncode-syosetu-scraper';
 import { Novel18SyosetuScraper } from '../services/scraper/scrapers/novel18-syosetu-scraper';
 import { ProxyService } from '../services/proxy-service';
@@ -60,6 +61,23 @@ describe('导入的单页面抓取与解析入口', () => {
     expect(snapshot.html).toBe(html);
     expect(request.mock.calls[0]?.[1]?.headers?.['x-cors-headers']).toBe('{"Cookie":"over18=yes"}');
     expect(snapshot.transportUrl).toBe('https://proxy.example/?url=target');
+  });
+
+  it('拆出自建 Worker 代理返回的 JSON 信封（不在应用源上提供第三方 HTML）', async () => {
+    const html = '<html><body><script>alert(1)</script>Kakuyomu page</body></html>';
+    spyOn(ProxyService, 'executeWithAutoSwitch').mockImplementation(async (_url, request) =>
+      request('/api/kakuyomu/works/1177354054000000000'),
+    );
+    spyOn(axios, 'get').mockResolvedValue({
+      data: { contents: html, status: 200, url: 'https://kakuyomu.jp/works/1177354054000000000' },
+      status: 200,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+    });
+    const snapshot = await new KakuyomuScraper().fetchPageSnapshot(
+      'https://kakuyomu.jp/works/1177354054000000000',
+    );
+    expect(snapshot.html).toBe(html);
+    expect(snapshot.transportUrl).toBe('/api/kakuyomu/works/1177354054000000000');
   });
 
   it('预先取消不请求，在途取消不轮换代理或接收迟到结果', async () => {

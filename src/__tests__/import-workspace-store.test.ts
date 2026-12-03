@@ -158,7 +158,7 @@ describe('导入工作台状态', () => {
     await store.selectTask(task.id);
     await store.send('开始', undefined);
     expect(run).not.toHaveBeenCalled();
-    expect(store.error).toContain('助手模型');
+    expect(store.error).toContain('assistant model');
     expect(store.errorAction).toBe('run');
   });
 

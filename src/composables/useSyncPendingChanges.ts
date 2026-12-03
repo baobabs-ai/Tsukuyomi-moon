@@ -38,7 +38,8 @@ export function useSyncPendingChanges() {
   const t = (key: string, values?: Record<string, string | number>) =>
     translateText(settingsStore.uiLocale, `syncUi.pending.${key}` as MessageKey, values);
 
-  const lastSyncTime = computed(() => settingsStore.gistSync.lastSyncTime ?? 0);
+  const activeSync = computed(() => settingsStore.activeSync ?? settingsStore.gistSync);
+  const lastSyncTime = computed(() => activeSync.value.lastSyncTime ?? 0);
 
   const toMs = (value: Date | number | string | undefined | null): number => {
     if (value == null) return 0;
@@ -162,7 +163,7 @@ export function useSyncPendingChanges() {
   onScopeDispose(unsubscribeMemoryChange);
 
   const collectDeletions = (baseline: number): PendingChangeItem[] => {
-    const gistSync = settingsStore.gistSync;
+    const gistSync = activeSync.value;
     const items: PendingChangeItem[] = [];
     const pushDeletions = (
       records: Array<{ deletedAt: number; id?: string; url?: string }> | undefined,
@@ -232,7 +233,7 @@ export interface SyncStatusColors {
  */
 export function useSyncComputations() {
   const settingsStore = useSettingsStore();
-  const gistSync = computed(() => settingsStore.gistSync);
+  const gistSync = computed(() => settingsStore.activeSync ?? settingsStore.gistSync);
   const isSyncing = computed(() => settingsStore.isSyncing);
   const { pendingCount, hasPendingChanges, pendingItems } = useSyncPendingChanges();
 

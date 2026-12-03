@@ -8,6 +8,9 @@ export const PROJECT_REPO_URL = 'https://github.com/rozx/Tsukuyomi';
 /** GitHub Issue 列表 */
 export const PROJECT_ISSUES_URL = `${PROJECT_REPO_URL}/issues`;
 
+/** Salted Fish Stories 读者主站链接 */
+export const READER_SITE_URL = 'https://saltedfishstories.com/en/';
+
 export interface IssueReportEnvironment {
   /** 界面显示的版本号，如 `0.18.1.1532 (0fa51f9)` */
   version: string;

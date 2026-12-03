@@ -3,21 +3,14 @@ import type { AppLocale } from 'src/models/locale';
 import { translateText } from 'src/i18n/translate';
 
 /**
- * 默认代理列表
+ * 默认代理列表（默认不包含第三方代理，避免用户 API Key 经外部代理转发；用户可按需自行添加）
  */
 export const DEFAULT_PROXY_LIST: Array<{
   id: string;
   name: string;
   url: string;
   description?: string;
-}> = [
-  {
-    id: 'rozx.moe',
-    name: 'CORS Tsukuyomi (推荐使用)',
-    url: 'https://cors.rozx.moe/?{url}',
-    description: 'Tsukuyomi（月詠） - Moonlit Translator 默认代理 (#^.^#)。',
-  },
-];
+}> = [];
 
 type ProxyEntry = (typeof DEFAULT_PROXY_LIST)[number];
 
@@ -42,8 +35,8 @@ export function displayProxy<T extends ProxyEntry>(proxy: T, locale: AppLocale):
  */
 export const FIRECRAWL_MAPPING_TOKEN = 'firecrawl';
 
-// 默认代理服务使用 DEFAULT_PROXY_LIST 的第一项
-export const DEFAULT_CORS_PROXY_FOR_AI = DEFAULT_PROXY_LIST[0]!.url;
+// 默认不预设第三方 AI CORS 代理，直连各模型官方接口
+export const DEFAULT_CORS_PROXY_FOR_AI = '';
 
 /**
  * 默认网站-代理映射

@@ -5,7 +5,10 @@ import { useAutoSync } from 'src/composables/useAutoSync';
 import { useQuickStartGuide } from 'src/composables/useQuickStartGuide';
 import { useAIProcessingStore, type AIProcessingTask } from 'src/stores/ai-processing';
 import { useSettingsStore } from 'src/stores/settings';
+import { consumeAuthNotice, useAuthStore } from 'src/stores/auth';
 import { configureTaskQueue, useTaskQueueStore } from 'src/stores/task-queue';
+import { translateText } from 'src/i18n/translate';
+import type { MessageKey } from 'src/i18n/types';
 import {
   collectTaskStatusTransitions,
   taskCancelToasts,
@@ -103,8 +106,48 @@ export function useMainLayoutShell() {
     }
   };
 
-  // 自动同步
-  const { setupAutoSync, stopAutoSync } = useAutoSync();
+  // 自动同步与云端账号会话初始化
+  const authStore = useAuthStore();
+  const { setupAutoSync, stopAutoSync, performAutoSync } = useAutoSync();
+
+  const notifyOAuthRedirectError = () => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const authError = url.searchParams.get('authError');
+    if (!authError) return;
+    const keyMap: Record<string, MessageKey> = {
+      oauth_cancelled: 'authUi.errors.oauthCancelled',
+      oauth_expired: 'authUi.errors.oauthExpired',
+      oauth_failed: 'authUi.errors.oauthFailed',
+      oauth_account_exists: 'authUi.errors.oauthAccountExists',
+    };
+    const key = keyMap[authError] ?? 'authUi.errors.oauthFailed';
+    toast.add({
+      severity: 'warn',
+      summary: translateText(settingsStore.uiLocale, 'authUi.signIn'),
+      detail: translateText(settingsStore.uiLocale, key),
+      life: 5000,
+    });
+    url.searchParams.delete('authError');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  };
+
+  /** Sign-out / account switch wipe local data and hard-reload; confirm it after the reload. */
+  const notifyAuthNotice = () => {
+    const notice = consumeAuthNotice();
+    if (!notice) return;
+    const locale = settingsStore.uiLocale;
+    const [summary, detail]: [MessageKey, MessageKey] =
+      notice === 'signed-out'
+        ? ['authUi.signedOutSummary', 'authUi.signedOutDetail']
+        : ['authUi.accountSwitchedSummary', 'authUi.accountSwitchedDetail'];
+    toast.add({
+      severity: 'success',
+      summary: translateText(locale, summary),
+      detail: translateText(locale, detail),
+      life: 4000,
+    });
+  };
 
   // 断点切换：进入手机端时默认收起抽屉，避免遮挡内容
   watch(
@@ -146,8 +189,14 @@ export function useMainLayoutShell() {
   configureTaskQueue({ notify: (message) => toast.add(message) });
 
   onMounted(async () => {
-    setupAutoSync();
     if (!settingsStore.isLoaded) await settingsStore.loadSettings();
+    const signedInUser = await authStore.initSession();
+    notifyOAuthRedirectError();
+    notifyAuthNotice();
+    setupAutoSync();
+    if (signedInUser && settingsStore.cloudSync.enabled) {
+      void performAutoSync().then(() => authStore.refreshCloudStatus());
+    }
     void taskQueue.ensureStarted();
 
     // 语义检索启用且模型已被缓存时，应用启动后自动预热（复用浏览器已缓存的模型文件，无需重新下载）

@@ -230,5 +230,6 @@ export default {
     checkAllUpdatedWithFailed: 'Updates found in {count} book(s); {failed} failed to check',
     checkAllUpToDate: 'Checked {count} book(s), no new chapters',
     checkAllFailed: '{failed} of {total} book(s) failed to check; the rest have no new chapters',
+    readerSite: 'Salted Fish Stories',
   },
 };

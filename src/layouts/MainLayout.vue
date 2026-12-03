@@ -23,6 +23,7 @@ import Toast from 'primevue/toast';
 import ConfirmDialog from 'primevue/confirmdialog';
 import BatchEmbeddingsTestQueryDialog from 'src/components/dialogs/BatchEmbeddingsTestQueryDialog.vue';
 import TaskCenter from 'src/components/task-center/TaskCenter.vue';
+import AuthDialog from 'src/components/auth/AuthDialog.vue';
 import { provideTaskCenter } from 'src/composables/task-center/useTaskCenter';
 
 const { variant } = useDeviceVariant();
@@ -57,6 +58,7 @@ const variantComponent = computed(() => {
   <!-- 强制推送确认对话框：挂在 MainLayout 确保 SyncStatusPanel 关闭后仍能弹出 -->
   <ConfirmDialog group="force-sync" />
   <AskUserDialog />
+  <AuthDialog />
   <QuickStartGuideDialog :visible="quickStartGuideVisible" @dismiss="dismissQuickStartGuide" />
   <TaskCenter />
   <BatchEmbeddingsTestQueryDialog

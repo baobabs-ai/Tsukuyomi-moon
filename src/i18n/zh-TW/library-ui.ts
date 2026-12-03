@@ -224,5 +224,6 @@ export default {
     checkAllUpdatedWithFailed: '{count} 本書有更新，{failed} 本檢查失敗',
     checkAllUpToDate: '已檢查 {count} 本書，均沒有新章節',
     checkAllFailed: '{total} 本書中有 {failed} 本檢查失敗，其餘沒有新章節',
+    readerSite: '鹹魚故事站',
   },
 };

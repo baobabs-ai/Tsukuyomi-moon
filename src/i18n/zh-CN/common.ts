@@ -18,6 +18,7 @@ import importUi from './import-ui';
 import agentMcpUi from './agent-mcp-ui';
 import taskQueueUi from './task-queue-ui';
 import deskPetUi from './desk-pet-ui';
+import authUi from './auth-ui';
 export default {
   ...aiUi,
   ...embeddingUi,
@@ -39,6 +40,7 @@ export default {
   ...agentMcpUi,
   ...taskQueueUi,
   ...deskPetUi,
+  ...authUi,
   failed: '操作失败',
   success: '操作成功',
 };

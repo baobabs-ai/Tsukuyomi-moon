@@ -128,18 +128,20 @@ export const useAIModelsStore = defineStore('aiModels', {
 
         // 记录到删除列表
         const settingsStore = useSettingsStore();
-        const gistSync = settingsStore.gistSync;
-        const deletedModelIds = gistSync.deletedModelIds || [];
-        
+        const activeSync = settingsStore.activeSync ?? settingsStore.gistSync;
+        const deletedModelIds = [...(activeSync.deletedModelIds || [])];
+
         // 检查是否已存在（避免重复）
         if (!deletedModelIds.find((record) => record.id === id)) {
           deletedModelIds.push({
             id,
             deletedAt: Date.now(),
           });
-          await settingsStore.updateGistSync({
-            deletedModelIds,
-          });
+          if (typeof settingsStore.updateActiveSync === 'function') {
+            await settingsStore.updateActiveSync({ deletedModelIds });
+          } else {
+            await settingsStore.updateGistSync({ deletedModelIds });
+          }
         }
       }
     },

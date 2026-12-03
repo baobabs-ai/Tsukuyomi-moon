@@ -25,7 +25,7 @@ describe('界面语言选择', () => {
 
   it('缺失、不支持和损坏的语言安全回退，不把非法偏好当作已保存选择', () => {
     expect(resolveAppLocale('ja-JP', ['zh-TW'])).toBe('zh-TW');
-    expect(resolveAppLocale({}, ['', null, 'not_a_locale', 'fr-FR'])).toBe('zh-CN');
-    expect(resolveAppLocale(null, [])).toBe('zh-CN');
+    expect(resolveAppLocale({}, ['', null, 'not_a_locale', 'fr-FR'])).toBe('en-US');
+    expect(resolveAppLocale(null, [])).toBe('en-US');
   });
 });

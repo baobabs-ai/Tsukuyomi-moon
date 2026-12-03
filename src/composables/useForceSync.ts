@@ -1,7 +1,7 @@
 import { useConfirm } from 'primevue/useconfirm';
 import { useGistSync } from 'src/composables/useGistUploadWithConflictCheck';
 import { useSettingsStore } from 'src/stores/settings';
-import type { SyncConfig } from 'src/models/sync';
+import { SyncType, type SyncConfig } from 'src/models/sync';
 import type { MessageKey } from 'src/i18n/types';
 import { translateText } from 'src/i18n/translate';
 
@@ -32,10 +32,14 @@ export function useForceSync() {
 
     const runForceSync = () => (options?.config ? forceSync(options.config) : forceSync());
 
-    const gistId = (options?.config ?? settingsStore.gistSync).syncParams.gistId ?? '';
+    const activeConfig = options?.config ?? settingsStore.activeSync ?? settingsStore.gistSync;
+    const hasRemoteTarget =
+      activeConfig.syncType === SyncType.Cloud
+        ? Boolean(activeConfig.syncParams.userId)
+        : Boolean(activeConfig.syncParams.gistId);
 
-    // 无 gistId 时跳过确认：executeForceSync 内部会退化为普通首次上传路径
-    if (!gistId) {
+    // 无远端目标时跳过确认：executeForceSync 内部会退化为普通首次上传路径
+    if (!hasRemoteTarget) {
       return runForceSync();
     }
 
