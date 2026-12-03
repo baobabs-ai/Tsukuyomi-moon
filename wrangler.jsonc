@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "saltedfish-translator-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "a6ddd5a3-d62f-401c-af59-371e752e9f2a",
       "migrations_dir": "migrations"
     }
   ],

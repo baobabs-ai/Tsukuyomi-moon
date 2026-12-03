@@ -26,7 +26,7 @@ npx wrangler r2 bucket create saltedfish-translator-library
 ```
 
 > [!IMPORTANT]
-> `wrangler.jsonc` ships with the placeholder `"database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"` on purpose — this repository must not contain your account's IDs. **Replace it with the `database_id` printed by `wrangler d1 create` before your first deploy.** `wrangler deploy` will fail against Cloudflare until you do.
+> `wrangler.jsonc` is configured with the Salted Fish Stories production database (`database_id: a6ddd5a3-d62f-401c-af59-371e752e9f2a`). A D1 ID is not a credential — it only works inside the owning Cloudflare account. **If you deploy this code to a different Cloudflare account, replace it with the `database_id` printed by `wrangler d1 create`.**
 
 ### 2. Apply the D1 migrations
 
