@@ -8,7 +8,7 @@ import { useSettingsStore } from 'src/stores/settings';
 import type { Novel } from 'src/models/novel';
 import type { Memory } from 'src/models/memory';
 import { useToastWithHistory } from 'src/composables/useToastHistory';
-import { useSyncExecutor } from 'src/composables/useSyncExecutor';
+import { useSyncExecutor, type SyncExecutorResult } from 'src/composables/useSyncExecutor';
 import type { SyncConfig } from 'src/models/sync';
 import { localizedErrorMessage } from 'src/utils/localized-error';
 import type { MessageKey } from 'src/i18n/types';
@@ -61,25 +61,20 @@ export function useGistSync() {
   });
 
   /**
-   * 统一的双向同步操作
-   * 流程：下载远程数据 → 应用/合并 → 检测本地变更 → 有变更才上传
-   *
-   * @param config 同步配置（可选，默认使用 store 中的配置）
-   * @returns 可恢复的已删除项目列表（手动同步时返回，供 UI 展示恢复对话框）
+   * 与 sync 相同，但返回是否成功（失败、异常或已有同步在进行中均视为未成功），
+   * 供"同步后退出登录"等必须确认数据已上传的流程使用。
    */
-  const sync = async (config?: SyncConfig): Promise<RestorableItem[]> => {
+  const syncWithResult = async (config?: SyncConfig): Promise<SyncExecutorResult> => {
     // 检查同步是否已在进行中
     if (settingsStore.isSyncing) {
       console.warn('[useGistSync] 同步已在进行中，跳过');
-      return [];
+      return { success: false, restorableItems: [] };
     }
 
     settingsStore.setSyncing(true);
 
     try {
-      const result = await executeSync(buildExecutorOptions(config));
-
-      return result.restorableItems;
+      return await executeSync(buildExecutorOptions(config));
     } catch (error) {
       console.error('[useGistSync] 同步异常:', error);
       const errorMsg = errText(error, 'syncUnknown');
@@ -89,11 +84,21 @@ export function useGistSync() {
         detail: errorMsg,
         life: 5000,
       });
-      return [];
+      return { success: false, restorableItems: [] };
     } finally {
       settingsStore.setSyncing(false);
     }
   };
+
+  /**
+   * 统一的双向同步操作
+   * 流程：下载远程数据 → 应用/合并 → 检测本地变更 → 有变更才上传
+   *
+   * @param config 同步配置（可选，默认使用 store 中的配置）
+   * @returns 可恢复的已删除项目列表（手动同步时返回，供 UI 展示恢复对话框）
+   */
+  const sync = async (config?: SyncConfig): Promise<RestorableItem[]> =>
+    (await syncWithResult(config)).restorableItems;
 
   /**
    * 恢复已删除的项目
@@ -301,6 +306,7 @@ export function useGistSync() {
 
   return {
     sync,
+    syncWithResult,
     forceSync,
     restoreDeletedItems,
   };

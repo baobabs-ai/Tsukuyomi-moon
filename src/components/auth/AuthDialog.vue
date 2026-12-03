@@ -20,7 +20,7 @@ const router = useRouter();
 const authStore = useAuthStore();
 const settingsStore = useSettingsStore();
 const toast = useToastWithHistory();
-const { sync } = useGistSync();
+const { sync, syncWithResult } = useGistSync();
 const { pendingCount, hasPendingChanges } = useSyncPendingChanges();
 
 const email = ref('');
@@ -91,6 +91,9 @@ const handleSubmit = async () => {
       errorMessage.value = result.error || t('authUi.errors.authFailed');
       return;
     }
+    // A different account was previously used on this device: its data was wiped and the
+    // app is reloading into a clean workspace for the new account.
+    if (result.reloading) return;
 
     password.value = '';
     const name = authStore.user?.displayName || authStore.user?.email || '';
@@ -124,22 +127,30 @@ const openSyncSettings = async () => {
   await router.push('/settings?tab=sync');
 };
 
+/**
+ * Fail-safe sign-out: local data is only removed after (1) the requested sync actually
+ * succeeded and (2) the server confirmed the session was revoked. Otherwise nothing is
+ * deleted, the user stays signed in, and the error explains how to retry.
+ */
 const executeLogout = async (syncFirst: boolean) => {
   submitting.value = true;
+  errorMessage.value = '';
   try {
     if (syncFirst) {
-      await sync();
+      const result = await syncWithResult();
+      if (!result.success) {
+        errorMessage.value = t('authUi.errors.syncBeforeSignOutFailed');
+        return;
+      }
     }
-    await authStore.logout();
-    toast.add({
-      severity: 'info',
-      summary: t('authUi.signedOutSummary'),
-      detail: t('authUi.signedOutDetail'),
-      life: 3500,
-    });
+    const { ok } = await authStore.logout();
+    if (!ok) {
+      errorMessage.value = t('authUi.errors.signOutFailed');
+      return;
+    }
+    confirmingSignOut.value = false;
   } finally {
     submitting.value = false;
-    confirmingSignOut.value = false;
   }
 };
 
@@ -182,6 +193,10 @@ const handleSignOutClick = () => {
       </div>
 
       <CloudStorageBar />
+
+      <Message v-if="errorMessage" severity="error" :closable="false">
+        {{ errorMessage }}
+      </Message>
 
       <Message v-if="confirmingSignOut" severity="warn" :closable="false">
         <div class="space-y-2 text-xs">

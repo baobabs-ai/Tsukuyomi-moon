@@ -5,7 +5,7 @@ import { useAutoSync } from 'src/composables/useAutoSync';
 import { useQuickStartGuide } from 'src/composables/useQuickStartGuide';
 import { useAIProcessingStore, type AIProcessingTask } from 'src/stores/ai-processing';
 import { useSettingsStore } from 'src/stores/settings';
-import { useAuthStore } from 'src/stores/auth';
+import { consumeAuthNotice, useAuthStore } from 'src/stores/auth';
 import { configureTaskQueue, useTaskQueueStore } from 'src/stores/task-queue';
 import { translateText } from 'src/i18n/translate';
 import type { MessageKey } from 'src/i18n/types';
@@ -119,6 +119,7 @@ export function useMainLayoutShell() {
       oauth_cancelled: 'authUi.errors.oauthCancelled',
       oauth_expired: 'authUi.errors.oauthExpired',
       oauth_failed: 'authUi.errors.oauthFailed',
+      oauth_account_exists: 'authUi.errors.oauthAccountExists',
     };
     const key = keyMap[authError] ?? 'authUi.errors.oauthFailed';
     toast.add({
@@ -129,6 +130,23 @@ export function useMainLayoutShell() {
     });
     url.searchParams.delete('authError');
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  };
+
+  /** Sign-out / account switch wipe local data and hard-reload; confirm it after the reload. */
+  const notifyAuthNotice = () => {
+    const notice = consumeAuthNotice();
+    if (!notice) return;
+    const locale = settingsStore.uiLocale;
+    const [summary, detail]: [MessageKey, MessageKey] =
+      notice === 'signed-out'
+        ? ['authUi.signedOutSummary', 'authUi.signedOutDetail']
+        : ['authUi.accountSwitchedSummary', 'authUi.accountSwitchedDetail'];
+    toast.add({
+      severity: 'success',
+      summary: translateText(locale, summary),
+      detail: translateText(locale, detail),
+      life: 4000,
+    });
   };
 
   // 断点切换：进入手机端时默认收起抽屉，避免遮挡内容
@@ -174,6 +192,7 @@ export function useMainLayoutShell() {
     if (!settingsStore.isLoaded) await settingsStore.loadSettings();
     const signedInUser = await authStore.initSession();
     notifyOAuthRedirectError();
+    notifyAuthNotice();
     setupAutoSync();
     if (signedInUser && settingsStore.cloudSync.enabled) {
       void performAutoSync().then(() => authStore.refreshCloudStatus());

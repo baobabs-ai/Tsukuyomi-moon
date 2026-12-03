@@ -58,3 +58,6 @@ coverage/
 .orca/
 .pi/
 .agentic-tools-mcp/
+
+# Cloudflare Wrangler local state
+.wrangler/

@@ -32,13 +32,15 @@ export default {
     pendingSignOutWarning:
       '本機還有 {count} 項未同步變更。登出將清除此瀏覽器中的工作區資料，避免其他使用者看到你的書庫。',
     signOutClearsNote:
-      '登出會從目前瀏覽器移除本機書籍與金鑰副本，雲端書庫中的資料仍安全保存在你的帳號內。',
+      '登出會從目前瀏覽器移除本機書籍，雲端書庫中的資料仍安全保存在你的帳號內。API 金鑰從不上傳，重新登入後需在本裝置重新填寫。',
     signedInSummary: '已登入',
     signedInDetail: '歡迎，{name}。雲端書庫同步已開啟。',
     registeredSummary: '帳號建立成功',
     registeredDetail: '歡迎，{name}。本機工作區正在同步至你的雲端書庫。',
     signedOutSummary: '已登出',
     signedOutDetail: '已從目前瀏覽器清除本機工作區資料。',
+    accountSwitchedSummary: '已切換帳號',
+    accountSwitchedDetail: '已從目前瀏覽器移除上一個帳號的本機資料。',
     cloudSection: {
       title: '雲端書庫帳號',
       description: '自動在多裝置間同步你的私人書庫、譯文、術語與記憶，無須設定 GitHub Token。',
@@ -50,6 +52,8 @@ export default {
       intervalHint: '每 {minutes} 分鐘自動同步一次',
       lastSync: '上次同步：{time}',
       activeNote: '雲端書庫同步已啟用，目前作為主要同步方式運作。',
+      keysStayLocal:
+        '模型 API 金鑰、自訂請求標頭以及 Tavily / Firecrawl 金鑰只保存在本裝置，絕不會上傳到雲端書庫。',
       gistAdvancedTitle: 'GitHub Gist 同步（進階 / 自託管）',
       gistOverriddenHint:
         '目前正在使用雲端書庫同步。如需改用 GitHub Gist 作為主要同步方式，請先關閉雲端同步或登出。',
@@ -59,8 +63,10 @@ export default {
       deleteButton: '刪除雲端資料',
       deleteConfirmHeader: '確認刪除雲端資料',
       deleteConfirmMessage:
-        '確定要永久刪除雲端書庫中的所有已同步資料嗎？目前瀏覽器中的本機書籍不受影響，但此操作無法復原。',
+        '確定要永久刪除雲端書庫中的所有已同步資料嗎？目前瀏覽器中的本機書籍會保留，並會關閉雲端同步以免再次上傳。此操作無法復原。',
       deleteSucceeded: '已刪除雲端書庫資料',
+      deleteSucceededDetail:
+        '已關閉雲端同步，本機書籍不會被重新上傳。需要重新備份時再開啟即可。',
       deleteFailed: '刪除雲端書庫資料失敗',
       panelSignIn: '登入開啟雲端同步',
       providerCloud: '雲端書庫',
@@ -76,6 +82,11 @@ export default {
       oauthCancelled: '已取消 Google 登入。',
       oauthExpired: 'Google 登入已過期，請重試。',
       oauthFailed: 'Google 登入失敗，請重試。',
+      oauthAccountExists: '此電子郵件已註冊帳號，請改用電子郵件和密碼登入。',
+      syncBeforeSignOutFailed:
+        '同步未完成，因此你仍保持登入，本機資料未被刪除。請處理同步錯誤後重試，或選擇「直接登出（不同步）」。',
+      signOutFailed:
+        '無法連線伺服器結束工作階段。你仍保持登入，本機資料已保留。請檢查網路後重試。',
     },
   },
 };

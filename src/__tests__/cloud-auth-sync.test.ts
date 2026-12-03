@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import './setup';
 import { AuthService } from 'src/services/auth-service';
 import { CloudSyncService } from 'src/services/cloud-sync-service';
-import { useAuthStore } from 'src/stores/auth';
+import { authRuntime, useAuthStore } from 'src/stores/auth';
 import { useBooksStore } from 'src/stores/books';
 import { useSettingsStore } from 'src/stores/settings';
 import { useAIModelsStore } from 'src/stores/ai-models';
@@ -63,6 +63,7 @@ describe('AuthService & useAuthStore', () => {
   });
 
   it('hydrates session, enables Cloud Sync, isolates workspace on account switch, and wipes on logout', async () => {
+    const reload = vi.spyOn(authRuntime, 'reload').mockImplementation(() => undefined);
     const authStore = useAuthStore();
     const settingsStore = useSettingsStore();
     const booksStore = useBooksStore();
@@ -161,6 +162,8 @@ describe('AuthService & useAuthStore', () => {
     expect(coverHistoryStore.covers).toHaveLength(0);
     expect(settingsStore.settings.uiLocale).toBe('en-US');
     expect(settingsStore.activeSync.syncType).toBe(SyncType.Gist);
+    // Account switch + sign-out each hard-reload so no other store keeps the old account's data.
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 
   it('handles failed login/register responses and initSession cleanly', async () => {

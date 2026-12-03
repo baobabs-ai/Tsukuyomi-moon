@@ -34,13 +34,15 @@ export default {
     pendingSignOutWarning:
       'You have {count} unsynced local change(s). Signing out clears local workspace data on this device so other users cannot see your library.',
     signOutClearsNote:
-      'Signing out removes your local copy of books and keys from this browser. Your cloud library stays safely backed up in your account.',
+      'Signing out removes your local books from this browser. Your cloud library stays backed up in your account. API keys are never uploaded, so you will re-enter them on this device after signing in again.',
     signedInSummary: 'Signed in',
     signedInDetail: 'Welcome, {name}. Cloud library sync is active.',
     registeredSummary: 'Account created',
     registeredDetail: 'Welcome, {name}. Your local workspace is now syncing to your cloud library.',
     signedOutSummary: 'Signed out',
     signedOutDetail: 'Local workspace data was cleared from this browser.',
+    accountSwitchedSummary: 'Switched account',
+    accountSwitchedDetail: "The previous account's local data was removed from this browser.",
     cloudSection: {
       title: 'Cloud library account',
       description:
@@ -54,6 +56,8 @@ export default {
       intervalHint: 'Syncs automatically every {minutes} minutes',
       lastSync: 'Last synced: {time}',
       activeNote: 'Cloud library sync is active and used as your primary sync provider.',
+      keysStayLocal:
+        'Your model API keys, custom headers, and Tavily/Firecrawl keys stay on this device and are never uploaded to the cloud library.',
       gistAdvancedTitle: 'GitHub Gist sync (Advanced / Self-hosted)',
       gistOverriddenHint:
         'Cloud library sync is currently active. Disable cloud sync or sign out to use GitHub Gist as your primary sync provider.',
@@ -63,8 +67,10 @@ export default {
       deleteButton: 'Delete cloud data',
       deleteConfirmHeader: 'Confirm cloud data deletion',
       deleteConfirmMessage:
-        'Permanently delete all synced data in your cloud library? Local books in this browser are kept, but this cannot be undone.',
+        'Permanently delete all synced data in your cloud library? Local books in this browser are kept and cloud sync will be turned off so they are not re-uploaded. This cannot be undone.',
       deleteSucceeded: 'Cloud library data deleted',
+      deleteSucceededDetail:
+        'Cloud sync was turned off so your local books are not re-uploaded. Turn it back on whenever you want a fresh cloud backup.',
       deleteFailed: 'Could not delete cloud library data',
       panelSignIn: 'Sign in for Cloud Sync',
       providerCloud: 'Cloud Library',
@@ -80,6 +86,11 @@ export default {
       oauthCancelled: 'Google sign-in was cancelled.',
       oauthExpired: 'Google sign-in expired. Please try again.',
       oauthFailed: 'Google sign-in failed. Please try again.',
+      oauthAccountExists: 'An account with this email already exists. Sign in with your email and password instead.',
+      syncBeforeSignOutFailed:
+        'Sync did not finish, so you are still signed in and nothing was removed. Fix the sync error and try again, or choose "Sign out without syncing".',
+      signOutFailed:
+        'Could not reach the server to end your session. You are still signed in and your local data was kept. Check your connection and try again.',
     },
   },
 };

@@ -1,8 +1,33 @@
 import { authenticateRequest, handleAuthRoute } from './auth';
 import { assertSameOrigin, errorResponse, jsonResponse } from './http';
+import { runScheduledMaintenance } from './maintenance';
 import { handleScraperProxyRoute } from './scraper-proxy';
 import { handleSyncRoute } from './sync';
 import type { WorkerEnv } from './types';
+
+async function handleApiRequest(request: Request, url: URL, env: WorkerEnv): Promise<Response> {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
+  const scraperResponse = await handleScraperProxyRoute(request, url);
+  if (scraperResponse) return scraperResponse;
+
+  if (url.pathname.startsWith('/api/auth/')) {
+    const authResponse = await handleAuthRoute(request, url, env);
+    return authResponse ?? errorResponse(404, 'NOT_FOUND', 'Auth endpoint not found.');
+  }
+
+  if (url.pathname.startsWith('/api/sync/')) {
+    const user = await authenticateRequest(request, env);
+    if (!user) {
+      return errorResponse(401, 'UNAUTHORIZED', 'Authentication required.');
+    }
+    const syncResponse = await handleSyncRoute(request, url, env, user);
+    return syncResponse ?? errorResponse(404, 'NOT_FOUND', 'Sync endpoint not found.');
+  }
+
+  return errorResponse(404, 'NOT_FOUND', 'API endpoint not found.');
+}
 
 export async function handleWorkerRequest(request: Request, env: WorkerEnv): Promise<Response> {
   const url = new URL(request.url);
@@ -12,27 +37,12 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   }
 
   if (url.pathname.startsWith('/api/')) {
-    const csrfError = assertSameOrigin(request);
-    if (csrfError) return csrfError;
-
-    const scraperResponse = await handleScraperProxyRoute(request, url);
-    if (scraperResponse) return scraperResponse;
-
-    if (url.pathname.startsWith('/api/auth/')) {
-      const authResponse = await handleAuthRoute(request, url, env);
-      return authResponse ?? errorResponse(404, 'NOT_FOUND', 'Auth endpoint not found.');
+    try {
+      return await handleApiRequest(request, url, env);
+    } catch (error) {
+      console.error('[worker] unhandled API error', error);
+      return errorResponse(500, 'INTERNAL_ERROR', 'The server could not complete the request.');
     }
-
-    if (url.pathname.startsWith('/api/sync/')) {
-      const user = await authenticateRequest(request, env);
-      if (!user) {
-        return errorResponse(401, 'UNAUTHORIZED', 'Authentication required.');
-      }
-      const syncResponse = await handleSyncRoute(request, url, env, user);
-      return syncResponse ?? errorResponse(404, 'NOT_FOUND', 'Sync endpoint not found.');
-    }
-
-    return errorResponse(404, 'NOT_FOUND', 'API endpoint not found.');
   }
 
   if (env.ASSETS) {
@@ -44,4 +54,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
 
 export default {
   fetch: handleWorkerRequest,
+  async scheduled(_controller: unknown, env: WorkerEnv): Promise<void> {
+    await runScheduledMaintenance(env);
+  },
 };

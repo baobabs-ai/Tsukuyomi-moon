@@ -1,6 +1,6 @@
 import type { LocalManifestInput } from './sync-manifest-builder';
 import type { Novel } from 'src/models/novel';
-import type { SyncConfig } from 'src/models/sync';
+import { SyncType, type SyncConfig } from 'src/models/sync';
 import { MANIFEST_SCHEMA_VERSION } from 'src/models/manifest';
 import { getDB } from 'src/utils/indexed-db';
 import { hashJson } from 'src/utils/content-hash';
@@ -10,6 +10,7 @@ import {
   sortAIModelsById,
   sortCoversById,
   stripAppSettingsLocalFields,
+  stripCloudCredentials,
   stripNovelLocalFields,
 } from 'src/utils/sync-strip';
 import { TOMBSTONE_TTL_MS } from 'src/models/manifest';
@@ -58,10 +59,13 @@ function fingerprintNovel(novel: Novel, inlineChapterIds: ReadonlySet<string>): 
 }
 
 async function fingerprint(
-  input: FingerprintInput,
+  rawInput: FingerprintInput,
   config: SyncConfig,
   state: Pick<SyncLocalState, 'actorId' | 'bookRevisions' | 'inlineChapterIds'>,
 ): Promise<string> {
+  // Cloud payloads are credential-free, so the checkpoint must ignore credentials too; otherwise
+  // the stripped upload payload never matches live state and every sync falls back to a full scan.
+  const input = config.syncType === SyncType.Cloud ? stripCloudCredentials(rawInput) : rawInput;
   const cutoff = Date.now() - TOMBSTONE_TTL_MS;
   const live = <T extends { deletedAt: number }>(records: T[] | undefined) =>
     (records ?? []).filter((record) => record.deletedAt > cutoff);

@@ -16,6 +16,10 @@
       "migrations_dir": "migrations"
     }
   ],
+  "triggers": {
+    // Hourly housekeeping: expired sessions/OAuth states/rate limits + abandoned R2 uploads
+    "crons": ["17 * * * *"]
+  },
   "r2_buckets": [
     {
       "binding": "LIBRARY_BUCKET",

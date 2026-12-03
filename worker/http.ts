@@ -95,16 +95,24 @@ export function isSecureRequest(request: Request): boolean {
   }
 }
 
-export function buildSessionCookie(token: string, secure: boolean, maxAgeSeconds: number): string {
+export function buildCookie(
+  name: string,
+  value: string,
+  options: { secure: boolean; maxAgeSeconds: number; path?: string },
+): string {
   const parts = [
-    `${SESSION_COOKIE_NAME}=${token}`,
-    'Path=/',
+    `${name}=${value}`,
+    `Path=${options.path ?? '/'}`,
     'HttpOnly',
     'SameSite=Lax',
-    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+    `Max-Age=${Math.max(0, Math.floor(options.maxAgeSeconds))}`,
   ];
-  if (secure) parts.push('Secure');
+  if (options.secure) parts.push('Secure');
   return parts.join('; ');
+}
+
+export function buildSessionCookie(token: string, secure: boolean, maxAgeSeconds: number): string {
+  return buildCookie(SESSION_COOKIE_NAME, token, { secure, maxAgeSeconds });
 }
 
 export function clearSessionCookie(secure: boolean): string {

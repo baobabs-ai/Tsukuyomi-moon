@@ -32,13 +32,15 @@ export default {
     pendingSignOutWarning:
       '本地还有 {count} 项未同步更改。退出登录将清空此浏览器中的工作区数据，防止其他用户看到你的书库。',
     signOutClearsNote:
-      '退出登录会从当前浏览器移除本地书籍与密钥副本，云端书库中的数据仍安全保存在你的账号内。',
+      '退出登录会从当前浏览器移除本地书籍，云端书库中的数据仍安全保存在你的账号内。API 密钥从不上传，重新登录后需在本设备重新填写。',
     signedInSummary: '已登录',
     signedInDetail: '欢迎，{name}。云端书库同步已开启。',
     registeredSummary: '账号创建成功',
     registeredDetail: '欢迎，{name}。本地工作区正在同步到你的云端书库。',
     signedOutSummary: '已退出登录',
     signedOutDetail: '已从当前浏览器清空本地工作区数据。',
+    accountSwitchedSummary: '已切换账号',
+    accountSwitchedDetail: '已从当前浏览器移除上一个账号的本地数据。',
     cloudSection: {
       title: '云端书库账号',
       description: '自动在多设备间同步你的私人书库、译文、术语与记忆，无需配置 GitHub Token。',
@@ -50,6 +52,8 @@ export default {
       intervalHint: '每 {minutes} 分钟自动同步一次',
       lastSync: '上次同步：{time}',
       activeNote: '云端书库同步已启用，当前作为默认同步方式运行。',
+      keysStayLocal:
+        '模型 API 密钥、自定义请求头以及 Tavily / Firecrawl 密钥只保存在本设备，绝不会上传到云端书库。',
       gistAdvancedTitle: 'GitHub Gist 同步（高级 / 自托管）',
       gistOverriddenHint:
         '当前正在使用云端书库同步。如需改用 GitHub Gist 作为主同步方式，请先关闭云端同步或退出登录。',
@@ -59,8 +63,10 @@ export default {
       deleteButton: '删除云端数据',
       deleteConfirmHeader: '确认删除云端数据',
       deleteConfirmMessage:
-        '确定要永久删除云端书库中的所有已同步数据吗？当前浏览器中的本地书籍不受影响，但此操作无法撤销。',
+        '确定要永久删除云端书库中的所有已同步数据吗？当前浏览器中的本地书籍会保留，并会关闭云端同步以免再次上传。此操作无法撤销。',
       deleteSucceeded: '已删除云端书库数据',
+      deleteSucceededDetail:
+        '已关闭云端同步，本地书籍不会被重新上传。需要重新备份时再开启即可。',
       deleteFailed: '删除云端书库数据失败',
       panelSignIn: '登录开启云端同步',
       providerCloud: '云端书库',
@@ -76,6 +82,11 @@ export default {
       oauthCancelled: '已取消 Google 登录。',
       oauthExpired: 'Google 登录已过期，请重试。',
       oauthFailed: 'Google 登录失败，请重试。',
+      oauthAccountExists: '该邮箱已注册账号，请改用邮箱和密码登录。',
+      syncBeforeSignOutFailed:
+        '同步未完成，因此你仍保持登录，本地数据未被删除。请处理同步错误后重试，或选择“直接退出（不同步）”。',
+      signOutFailed:
+        '无法连接服务器结束会话。你仍保持登录，本地数据已保留。请检查网络后重试。',
     },
   },
 };

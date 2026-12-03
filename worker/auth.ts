@@ -1,5 +1,6 @@
 import { hashPassword, randomToken, sha256Base64Url, sha256Hex, verifyPassword } from './crypto';
 import {
+  buildCookie,
   buildSessionCookie,
   clearSessionCookie,
   errorResponse,
@@ -17,10 +18,18 @@ const MAX_AUTH_BODY_BYTES = 16 * 1024;
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 const MAX_DISPLAY_NAME_LENGTH = 64;
-const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
+export const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
 const AUTH_RATE_LIMIT = 15;
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const SESSION_SLIDE_INTERVAL_MS = 60 * 60 * 1000;
+const OAUTH_BINDING_COOKIE = 'sf_oauth_binding';
+const OAUTH_COOKIE_PATH = '/api/auth/google';
+/**
+ * Fixed PBKDF2 salt/hash used to burn the same CPU time when the email is unknown (or has no
+ * password), so login latency does not reveal which addresses have accounts.
+ */
+const DUMMY_PASSWORD_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
+const DUMMY_PASSWORD_HASH = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -52,15 +61,18 @@ interface LoginBody {
   password?: unknown;
 }
 
-interface RateLimitRow {
-  count: number;
-  window_start: number;
-}
-
 interface OAuthStateRow {
   code_verifier: string;
   redirect_to: string;
   expires_at: number;
+  browser_binding_hash: string;
+}
+
+function timingSafeEqualString(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 function toPublicUser(row: UserRow): PublicUser {
@@ -98,35 +110,30 @@ function sanitizeDisplayName(raw: unknown, email: string): string {
   return (candidate || fallback).slice(0, MAX_DISPLAY_NAME_LENGTH);
 }
 
+/**
+ * Atomic fixed-window rate limiter: one UPSERT…RETURNING statement, so concurrent requests can
+ * never read the same count and all slip through (the old SELECT-then-UPDATE race). SQLite
+ * evaluates every SET expression against the pre-update row, so both CASEs see the old window.
+ */
 async function consumeRateLimit(
   db: D1Database,
   bucketKey: string,
   limit = AUTH_RATE_LIMIT,
   windowMs = AUTH_RATE_WINDOW_MS,
 ): Promise<boolean> {
-  const now = Date.now();
-  const existing = await db
-    .prepare('SELECT count, window_start FROM auth_rate_limits WHERE bucket_key = ?')
-    .bind(bucketKey)
-    .first<RateLimitRow>();
-
-  if (!existing || now - existing.window_start >= windowMs) {
-    await db
-      .prepare(
-        'INSERT OR REPLACE INTO auth_rate_limits (bucket_key, count, window_start) VALUES (?, 1, ?)',
-      )
-      .bind(bucketKey, now)
-      .run();
-    return true;
-  }
-
-  if (existing.count >= limit) return false;
-
-  await db
-    .prepare('UPDATE auth_rate_limits SET count = count + 1 WHERE bucket_key = ?')
-    .bind(bucketKey)
-    .run();
-  return true;
+  const row = await db
+    .prepare(
+      `INSERT INTO auth_rate_limits (bucket_key, count, window_start) VALUES (?1, 1, ?2)
+       ON CONFLICT(bucket_key) DO UPDATE SET
+         count = CASE WHEN ?2 - auth_rate_limits.window_start >= ?3 THEN 1
+                      ELSE auth_rate_limits.count + 1 END,
+         window_start = CASE WHEN ?2 - auth_rate_limits.window_start >= ?3 THEN ?2
+                             ELSE auth_rate_limits.window_start END
+       RETURNING count`,
+    )
+    .bind(bucketKey, Date.now(), windowMs)
+    .first<{ count: number }>();
+  return row !== null && row.count <= limit;
 }
 
 async function createSession(
@@ -227,12 +234,15 @@ async function handleRegister(request: Request, env: WorkerEnv): Promise<Respons
   const userId = crypto.randomUUID();
   const displayName = sanitizeDisplayName(parsed.data.displayName, emailInfo.email);
 
-  await env.DB.prepare(
-    `INSERT INTO users (id, email, email_normalized, display_name, password_hash, password_salt, plan, created_at, updated_at)
+  const inserted = await env.DB.prepare(
+    `INSERT OR IGNORE INTO users (id, email, email_normalized, display_name, password_hash, password_salt, plan, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, 'free', ?, ?)`,
   )
     .bind(userId, emailInfo.email, emailInfo.normalized, displayName, hash, salt, now, now)
     .run();
+  if ((inserted.meta?.changes ?? 0) === 0) {
+    return errorResponse(409, 'EMAIL_EXISTS', 'An account with this email already exists.');
+  }
 
   const token = await createSession(env.DB, userId, request.headers.get('user-agent'));
   const user: PublicUser = {
@@ -260,7 +270,9 @@ async function handleLogin(request: Request, env: WorkerEnv): Promise<Response> 
   if (!parsed.ok) return parsed.response;
 
   const emailInfo = normalizeEmail(parsed.data.email);
-  const password = typeof parsed.data.password === 'string' ? parsed.data.password : '';
+  const rawPassword = typeof parsed.data.password === 'string' ? parsed.data.password : '';
+  // Bound PBKDF2 input like registration does; an over-long password can never be valid.
+  const password = rawPassword.length <= MAX_PASSWORD_LENGTH ? rawPassword : '';
   if (!emailInfo || !password) {
     return errorResponse(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
   }
@@ -276,12 +288,13 @@ async function handleLogin(request: Request, env: WorkerEnv): Promise<Response> 
     .bind(emailInfo.normalized)
     .first<UserRow>();
 
-  if (!row || !row.password_hash || !row.password_salt) {
-    return errorResponse(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
-  }
-
-  const valid = await verifyPassword(password, row.password_hash, row.password_salt);
-  if (!valid) {
+  const hasPassword = Boolean(row?.password_hash && row.password_salt);
+  const valid = await verifyPassword(
+    password,
+    hasPassword ? row!.password_hash! : DUMMY_PASSWORD_HASH,
+    hasPassword ? row!.password_salt! : DUMMY_PASSWORD_SALT,
+  );
+  if (!row || !hasPassword || !valid) {
     return errorResponse(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
   }
 
@@ -313,14 +326,16 @@ async function handleGoogleStart(request: Request, url: URL, env: WorkerEnv): Pr
 
   const state = randomToken(24);
   const codeVerifier = randomToken(32);
+  const browserBinding = randomToken(32);
   const stateHash = await sha256Hex(state);
+  const bindingHash = await sha256Hex(browserBinding);
   const codeChallenge = await sha256Base64Url(codeVerifier);
   const expiresAt = Date.now() + OAUTH_STATE_TTL_MS;
 
   await env.DB.prepare(
-    'INSERT INTO oauth_states (state_hash, code_verifier, redirect_to, expires_at) VALUES (?, ?, ?, ?)',
+    'INSERT INTO oauth_states (state_hash, code_verifier, redirect_to, expires_at, browser_binding_hash) VALUES (?, ?, ?, ?, ?)',
   )
-    .bind(stateHash, codeVerifier, '/', expiresAt)
+    .bind(stateHash, codeVerifier, '/', expiresAt, bindingHash)
     .run();
 
   const redirectUri = `${url.origin}/api/auth/google/callback`;
@@ -334,7 +349,18 @@ async function handleGoogleStart(request: Request, url: URL, env: WorkerEnv): Pr
   authUrl.searchParams.set('code_challenge_method', 'S256');
   authUrl.searchParams.set('prompt', 'select_account');
 
-  return Response.redirect(authUrl.toString(), 302);
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: authUrl.toString(),
+      'Set-Cookie': buildCookie(OAUTH_BINDING_COOKIE, browserBinding, {
+        secure: isSecureRequest(request),
+        maxAgeSeconds: OAUTH_STATE_TTL_MS / 1000,
+        path: OAUTH_COOKIE_PATH,
+      }),
+      'Cache-Control': 'no-store',
+    },
+  });
 }
 
 async function exchangeGoogleCode(
@@ -383,40 +409,74 @@ async function exchangeGoogleCode(
   };
 }
 
-async function upsertGoogleUser(
+/**
+ * Resolves the account for a verified Google identity. Accounts are matched by `google_sub`
+ * only. Local email/password registration never proves mailbox ownership, so a Google login
+ * whose email matches an existing account is **not** auto-linked (that would let whoever
+ * pre-registered the address — or whoever owns the Google account — take over the library).
+ */
+async function resolveGoogleUser(
   db: D1Database,
   profile: { sub: string; email: string; name?: string },
-): Promise<string> {
+): Promise<{ userId: string } | { error: 'account_exists' }> {
   const normalized = profile.email.trim().toLowerCase();
   const bySub = await db
     .prepare('SELECT id FROM users WHERE google_sub = ?')
     .bind(profile.sub)
     .first<{ id: string }>();
-  if (bySub) return bySub.id;
+  if (bySub) return { userId: bySub.id };
 
   const now = Date.now();
-  const byEmail = await db
-    .prepare('SELECT id FROM users WHERE email_normalized = ?')
-    .bind(normalized)
-    .first<{ id: string }>();
-  if (byEmail) {
-    await db
-      .prepare('UPDATE users SET google_sub = ?, updated_at = ? WHERE id = ?')
-      .bind(profile.sub, now, byEmail.id)
-      .run();
-    return byEmail.id;
-  }
-
   const userId = crypto.randomUUID();
   const displayName = sanitizeDisplayName(profile.name, profile.email);
-  await db
+  const inserted = await db
     .prepare(
-      `INSERT INTO users (id, email, email_normalized, display_name, google_sub, plan, created_at, updated_at)
+      `INSERT OR IGNORE INTO users (id, email, email_normalized, display_name, google_sub, plan, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'free', ?, ?)`,
     )
     .bind(userId, profile.email.trim(), normalized, displayName, profile.sub, now, now)
     .run();
-  return userId;
+  return (inserted.meta?.changes ?? 0) > 0 ? { userId } : { error: 'account_exists' };
+}
+
+function oauthErrorRedirect(request: Request, url: URL, code: string): Response {
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: `${url.origin}/?authError=${code}`,
+      'Set-Cookie': clearOAuthBindingCookie(request),
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function clearOAuthBindingCookie(request: Request): string {
+  return buildCookie(OAUTH_BINDING_COOKIE, '', {
+    secure: isSecureRequest(request),
+    maxAgeSeconds: 0,
+    path: OAUTH_COOKIE_PATH,
+  });
+}
+
+/** Consumes the one-time state and checks it was issued to this browser (login-CSRF defence). */
+async function consumeBoundOAuthState(
+  request: Request,
+  env: WorkerEnv,
+  state: string,
+): Promise<OAuthStateRow | null> {
+  const stateHash = await sha256Hex(state);
+  const stored = await env.DB.prepare(
+    'SELECT code_verifier, redirect_to, expires_at, browser_binding_hash FROM oauth_states WHERE state_hash = ?',
+  )
+    .bind(stateHash)
+    .first<OAuthStateRow>();
+  await env.DB.prepare('DELETE FROM oauth_states WHERE state_hash = ?').bind(stateHash).run();
+  if (!stored || stored.expires_at <= Date.now() || !stored.browser_binding_hash) return null;
+
+  const binding = readCookie(request, OAUTH_BINDING_COOKIE);
+  if (!binding) return null;
+  const bindingHash = await sha256Hex(binding);
+  return timingSafeEqualString(bindingHash, stored.browser_binding_hash) ? stored : null;
 }
 
 async function handleGoogleCallback(request: Request, url: URL, env: WorkerEnv): Promise<Response> {
@@ -427,19 +487,12 @@ async function handleGoogleCallback(request: Request, url: URL, env: WorkerEnv):
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
   if (!code || !state) {
-    return Response.redirect(`${url.origin}/?authError=oauth_cancelled`, 302);
+    return oauthErrorRedirect(request, url, 'oauth_cancelled');
   }
 
-  const stateHash = await sha256Hex(state);
-  const stored = await env.DB.prepare(
-    'SELECT code_verifier, redirect_to, expires_at FROM oauth_states WHERE state_hash = ?',
-  )
-    .bind(stateHash)
-    .first<OAuthStateRow>();
-
-  await env.DB.prepare('DELETE FROM oauth_states WHERE state_hash = ?').bind(stateHash).run();
-  if (!stored || stored.expires_at <= Date.now()) {
-    return Response.redirect(`${url.origin}/?authError=oauth_expired`, 302);
+  const stored = await consumeBoundOAuthState(request, env, state);
+  if (!stored) {
+    return oauthErrorRedirect(request, url, 'oauth_expired');
   }
 
   const profile = await exchangeGoogleCode(
@@ -449,23 +502,26 @@ async function handleGoogleCallback(request: Request, url: URL, env: WorkerEnv):
     env,
   );
   if (!profile) {
-    return Response.redirect(`${url.origin}/?authError=oauth_failed`, 302);
+    return oauthErrorRedirect(request, url, 'oauth_failed');
   }
 
-  const userId = await upsertGoogleUser(env.DB, profile);
-  const token = await createSession(env.DB, userId, request.headers.get('user-agent'));
-  const target = stored.redirect_to.startsWith('/') ? stored.redirect_to : '/';
+  const resolved = await resolveGoogleUser(env.DB, profile);
+  if ('error' in resolved) {
+    return oauthErrorRedirect(request, url, 'oauth_account_exists');
+  }
+  const token = await createSession(env.DB, resolved.userId, request.headers.get('user-agent'));
+  const target = stored.redirect_to.startsWith('/') && !stored.redirect_to.startsWith('//')
+    ? stored.redirect_to
+    : '/';
 
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: `${url.origin}${target}`,
-      'Set-Cookie': buildSessionCookie(token, isSecureRequest(request), SESSION_TTL_SECONDS),
-      'Cache-Control': 'no-store',
-    },
-  });
+  const headers = new Headers({ Location: `${url.origin}${target}`, 'Cache-Control': 'no-store' });
+  headers.append(
+    'Set-Cookie',
+    buildSessionCookie(token, isSecureRequest(request), SESSION_TTL_SECONDS),
+  );
+  headers.append('Set-Cookie', clearOAuthBindingCookie(request));
+  return new Response(null, { status: 302, headers });
 }
-
 export async function handleAuthRoute(
   request: Request,
   url: URL,

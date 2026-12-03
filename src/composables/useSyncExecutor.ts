@@ -24,6 +24,8 @@ import {
   normalizeMemoriesForSync,
   sortAIModelsById,
   sortCoversById,
+  stripAIModelCredentials,
+  stripAppSettingsCredentials,
   stripAppSettingsLocalFields,
   stripNovelLocalFields,
 } from 'src/utils/sync-strip';
@@ -314,10 +316,16 @@ export function useSyncExecutor() {
     // 仅浅拷贝会保留 Pinia 内嵌对象的引用，伪 CAS 等待期间的编辑可能使正文与哈希不一致。
     const novelsWithContent = cloneDeep(novelsLoaded.map(stripNovelLocalFields));
     const memoriesByBook = cloneDeep(normalizeMemoriesForSync(rawMemoriesByBook));
-    const aiModelsForSync = cloneDeep(sortAIModelsById(aiModelsStore.models));
+    const isCloud = freshConfig.syncType === SyncType.Cloud;
+    const sortedModels = sortAIModelsById(aiModelsStore.models);
+    const strippedSettings = stripAppSettingsLocalFields(settingsStore.getAllSettings());
+    // Cloud Sync is bring-your-own-key: credentials are removed before hashing AND upload.
+    const aiModelsForSync = cloneDeep(
+      isCloud ? sortedModels.map(stripAIModelCredentials) : sortedModels,
+    );
     const coverHistoryForSync = cloneDeep(sortCoversById(coverHistoryStore.covers));
     const appSettingsForSync = cloneDeep(
-      stripAppSettingsLocalFields(settingsStore.getAllSettings()),
+      isCloud ? stripAppSettingsCredentials(strippedSettings) : strippedSettings,
     );
 
     // 合并 manifest 级墓碑（仅 collection 级：novel:<id> / memories:<id>）：
@@ -448,6 +456,7 @@ export function useSyncExecutor() {
           config,
           makeDownloadProgressHandler(prefixMsg),
           booksStore.books,
+          aiModelsStore.models,
         );
         return { ok: true, result };
       } catch (error) {
@@ -1210,6 +1219,8 @@ export function useSyncExecutor() {
         ? await cloudSyncService.downloadWithManifest(
             forceFetchConfig,
             makeDownloadProgressHandler(prefixMsg),
+            undefined,
+            aiModelsStore.models,
           )
         : await gistSyncService.downloadFromGistWithManifest(
             forceFetchConfig,

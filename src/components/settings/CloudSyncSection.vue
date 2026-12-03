@@ -87,10 +87,14 @@ const handleDeleteCloudData = () => {
         deletingCloud.value = true;
         try {
           const ok = await authStore.deleteCloudLibrary();
+          // deleteCloudLibrary turns Cloud Sync off so the next sync cannot re-upload the library.
+          stopAutoSync();
+          setupAutoSync();
           toast.add({
             severity: ok ? 'success' : 'error',
             summary: t(ok ? 'authUi.cloudSection.deleteSucceeded' : 'authUi.cloudSection.deleteFailed'),
-            life: 3500,
+            ...(ok ? { detail: t('authUi.cloudSection.deleteSucceededDetail') } : {}),
+            life: ok ? 6000 : 3500,
           });
         } finally {
           deletingCloud.value = false;
@@ -175,6 +179,10 @@ const handleDeleteCloudData = () => {
       </SettingsField>
 
       <CloudStorageBar v-if="authStore.cloudStatus" />
+
+      <p class="text-xs text-moon/60 m-0">
+        <i class="pi pi-lock mr-1" aria-hidden="true" />{{ t('authUi.cloudSection.keysStayLocal') }}
+      </p>
 
       <div class="flex flex-wrap items-center gap-2 pt-1">
         <Button

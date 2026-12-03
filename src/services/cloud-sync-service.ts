@@ -11,6 +11,8 @@ import { LocalizedError } from 'src/utils/localized-error';
 import { canonicalStringify } from 'src/utils/canonical-json';
 import { hashJson } from 'src/utils/content-hash';
 import { mapConcurrent } from 'src/utils/map-concurrent';
+import { restoreLocalModelCredentials, stripCloudCredentials } from 'src/utils/sync-strip';
+import type { AIModel } from 'src/services/ai/types/ai-model';
 import {
   effectiveSchemaVersion,
   parseGistManifest,
@@ -149,6 +151,7 @@ async function decodeCloudEntries(
   remoteManifest: GistManifest,
   onProgress: SyncProgress | undefined,
   locale: AppLocale,
+  localModels: readonly AIModel[],
 ): Promise<{ changedEntries: Record<string, EntryValue>; failedEntryKeys: string[] }> {
   const changedEntries: Record<string, EntryValue> = {};
   const failedEntryKeys: string[] = [];
@@ -191,7 +194,11 @@ async function decodeCloudEntries(
     }
 
     if (decoded) {
-      changedEntries[key] = decoded;
+      // Cloud entries are credential-free; put this device's own keys back by model id.
+      changedEntries[key] =
+        decoded.kind === 'ai-models'
+          ? { kind: 'ai-models', value: restoreLocalModelCredentials(decoded.value, localModels) }
+          : decoded;
     } else {
       failedEntryKeys.push(key);
     }
@@ -273,6 +280,7 @@ export class CloudSyncService {
     config: SyncConfig,
     onProgress?: SyncProgress,
     localBooks?: readonly Novel[],
+    localModels: readonly AIModel[] = [],
   ): Promise<IncrementalDownloadResult> {
     const locale = this.getLocale();
     onProgress?.({ current: 0, total: 1, message: progressText(locale, 'checkingRemote') });
@@ -332,6 +340,7 @@ export class CloudSyncService {
       remoteManifest,
       onProgress,
       locale,
+      localModels,
     );
 
     if (schemaVersion >= 6 && failedEntryKeys.length === 0 && localBooks) {
@@ -342,6 +351,7 @@ export class CloudSyncService {
           remoteManifest,
           onProgress,
           locale,
+          localModels,
         );
         Object.assign(changedEntries, supplement.changedEntries);
         failedEntryKeys.push(...supplement.failedEntryKeys);
@@ -407,11 +417,13 @@ export class CloudSyncService {
 
   async uploadIncremental(
     config: SyncConfig,
-    payload: UploadPayload,
+    rawPayload: UploadPayload,
     onProgress?: SyncProgress,
     options: { preparedManifest?: GistManifest; overwrite?: boolean } = {},
   ): Promise<IncrementalUploadResult> {
     const locale = this.getLocale();
+    // Defence in depth: whatever the caller passes, credentials never leave the device.
+    const payload = stripCloudCredentials(rawPayload);
     onProgress?.({ current: 0, total: 100, message: progressText(locale, 'computingManifest') });
 
     const localManifest = options.preparedManifest

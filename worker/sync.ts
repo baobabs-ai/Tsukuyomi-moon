@@ -1,4 +1,4 @@
-import { computeEtag, decodeBlobFromStorage, encodeBlobForStorage } from './crypto';
+import { computeEtag, decodeBlobFromStorage, encodeBlobForStorage, randomToken } from './crypto';
 import { errorResponse, jsonResponse, parseJsonBody } from './http';
 import type { D1PreparedStatement, PublicUser, WorkerEnv } from './types';
 
@@ -7,11 +7,29 @@ const MAX_SINGLE_ENTRY_BYTES = 8 * 1024 * 1024; // 8 MiB compressed blob per ent
 const MAX_COMMIT_BODY_BYTES = 12 * 1024 * 1024; // 12 MiB inline commit request
 const MAX_BATCH_GET_KEYS = 100;
 const R2_DELETE_BATCH_SIZE = 500;
+/** Staged uploads that are not committed within this window are deleted from R2. */
+export const PENDING_BLOB_TTL_MS = 60 * 60 * 1000;
 
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const CHAPTER_GROUP_PATTERN = /^[0-9a-f]$/;
 const SAFE_HASH_PATTERN = /^[a-f0-9]{16,128}$/;
 const SINGLETON_KEYS = new Set(['settings', 'ai-models', 'cover-history']);
+
+/**
+ * Bytes a user currently occupies in R2: committed entry blobs plus every pending
+ * (staged, in-flight, or retired-but-not-yet-deleted) blob that is not itself committed.
+ * ?1 = user id, ?2 = JSON array of r2 keys to exclude (the ones being (re)reserved).
+ */
+const USER_R2_USAGE_SQL = `(
+  (SELECT COALESCE(SUM(size_bytes), 0) FROM sync_entries WHERE user_id = ?1)
+  + (SELECT COALESCE(SUM(p.size_bytes), 0) FROM sync_pending_blobs p
+     WHERE p.user_id = ?1
+       AND p.r2_key NOT IN (SELECT value FROM json_each(?2))
+       AND NOT EXISTS (SELECT 1 FROM sync_entries e WHERE e.user_id = p.user_id AND e.r2_key = p.r2_key))
+)`;
+
+/** Every commit side effect is conditional on the manifest now carrying this commit's ETag. */
+const COMMIT_GUARD_SQL = 'EXISTS (SELECT 1 FROM sync_manifests WHERE user_id = ?1 AND etag = ?2)';
 
 interface SyncManifestRow {
   schema_version: number;
@@ -27,6 +45,12 @@ interface SyncEntryRow {
   content_hash: string;
   r2_key: string;
   size_bytes: number;
+}
+
+interface PendingBlobRow {
+  r2_key: string;
+  size_bytes: number;
+  expires_at: number;
 }
 
 interface IncomingManifest {
@@ -45,6 +69,21 @@ interface CommitBody {
 
 interface BatchGetBody {
   keys?: unknown;
+}
+
+interface EntryMeta {
+  r2Key: string;
+  size: number;
+}
+
+interface BlobReservation {
+  r2Key: string;
+  entryKey: string;
+  size: number;
+}
+
+interface EncodedInlineEntry extends BlobReservation {
+  encoded: string;
 }
 
 const textEncoder = new TextEncoder();
@@ -91,6 +130,19 @@ function byteSize(text: string): number {
   return textEncoder.encode(text).byteLength;
 }
 
+function quotaExceeded(): Response {
+  return errorResponse(413, 'STORAGE_QUOTA_EXCEEDED', 'Cloud library storage quota exceeded.');
+}
+
+function syncConflict(currentEtag?: string): Response {
+  return errorResponse(
+    409,
+    'SYNC_CONFLICT',
+    'Remote library changed concurrently.',
+    currentEtag === undefined ? undefined : { currentEtag },
+  );
+}
+
 function parseEntryKeyParam(pathname: string): string | null {
   const prefix = '/api/sync/entries/';
   if (!pathname.startsWith(prefix)) return null;
@@ -128,6 +180,107 @@ function validateManifest(raw: unknown): IncomingManifest | null {
     if (typeof item.hash !== 'string' || !isValidContentHash(item.hash)) return null;
   }
   return candidate as unknown as IncomingManifest;
+}
+
+/**
+ * Atomically reserves R2 space for a set of blobs. The single INSERT … SELECT only writes
+ * rows when committed + pending + requested bytes stay within the quota, so concurrent
+ * uploads can never jointly overshoot it.
+ */
+async function reserveBlobs(
+  env: WorkerEnv,
+  userId: string,
+  items: BlobReservation[],
+  expiresAt: number,
+): Promise<boolean> {
+  if (items.length === 0) return true;
+  const payload = JSON.stringify(items.map((i) => ({ r: i.r2Key, k: i.entryKey, s: i.size })));
+  const requested = items.reduce((sum, item) => sum + item.size, 0);
+  const result = await env.DB.prepare(
+    `INSERT INTO sync_pending_blobs (r2_key, user_id, entry_key, size_bytes, expires_at)
+     SELECT json_extract(j.value, '$.r'), ?1, json_extract(j.value, '$.k'), json_extract(j.value, '$.s'), ?4
+     FROM json_each(?3) j
+     WHERE ${USER_R2_USAGE_SQL} + ?5 <= ?6
+     ON CONFLICT(r2_key) DO UPDATE SET size_bytes = excluded.size_bytes, expires_at = excluded.expires_at`,
+  )
+    .bind(
+      userId,
+      JSON.stringify(items.map((i) => i.r2Key)),
+      payload,
+      expiresAt,
+      requested,
+      getQuotaBytes(env),
+    )
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+/** Marks pending blobs as immediately expired and sweeps them (used when an upload/commit fails). */
+async function releaseBlobs(env: WorkerEnv, userId: string, r2Keys: string[]): Promise<void> {
+  if (r2Keys.length === 0) return;
+  await env.DB.prepare(
+    'UPDATE sync_pending_blobs SET expires_at = 0 WHERE user_id = ?1 AND r2_key IN (SELECT value FROM json_each(?2))',
+  )
+    .bind(userId, JSON.stringify(r2Keys))
+    .run();
+  await sweepExpiredPendingBlobs(env, Date.now(), userId);
+}
+
+/**
+ * Deletes expired pending blobs from R2 (never touching a key that is committed in
+ * `sync_entries`) and forgets their reservations. Scoped to one user when `userId` is given;
+ * otherwise used by the scheduled maintenance job for abandoned accounts.
+ */
+export async function sweepExpiredPendingBlobs(
+  env: WorkerEnv,
+  now: number,
+  userId?: string,
+): Promise<number> {
+  const scope = userId ? 'AND p.user_id = ?2' : '';
+  const select = env.DB.prepare(
+    `SELECT p.r2_key FROM sync_pending_blobs p
+     WHERE p.expires_at <= ?1 ${scope}
+       AND NOT EXISTS (SELECT 1 FROM sync_entries e WHERE e.r2_key = p.r2_key)
+     LIMIT ${R2_DELETE_BATCH_SIZE}`,
+  );
+  const rows = await (userId ? select.bind(now, userId) : select.bind(now)).all<{
+    r2_key: string;
+  }>();
+  const keys = rows.results.map((row) => row.r2_key);
+  if (keys.length > 0) {
+    await env.LIBRARY_BUCKET.delete(keys);
+  }
+  await env.DB.prepare(
+    `DELETE FROM sync_pending_blobs
+     WHERE expires_at <= ?1
+       AND (r2_key IN (SELECT value FROM json_each(?2))
+            OR EXISTS (SELECT 1 FROM sync_entries e WHERE e.r2_key = sync_pending_blobs.r2_key))`,
+  )
+    .bind(now, JSON.stringify(keys))
+    .run();
+  return keys.length;
+}
+
+async function sweepQuietly(env: WorkerEnv, userId: string): Promise<void> {
+  try {
+    await sweepExpiredPendingBlobs(env, Date.now(), userId);
+  } catch (error) {
+    // Best-effort: reservations stay counted against quota and the cron sweep retries.
+    console.warn('[sync] pending blob sweep failed', error);
+  }
+}
+
+async function readUserUsage(
+  env: WorkerEnv,
+  userId: string,
+): Promise<{ committed: number; total: number }> {
+  const row = await env.DB.prepare(
+    `SELECT (SELECT COALESCE(SUM(size_bytes), 0) FROM sync_entries WHERE user_id = ?1) AS committed,
+            ${USER_R2_USAGE_SQL} AS total`,
+  )
+    .bind(userId, '[]')
+    .first<{ committed: number; total: number }>();
+  return { committed: Number(row?.committed ?? 0), total: Number(row?.total ?? 0) };
 }
 
 async function handleGetManifest(
@@ -175,11 +328,13 @@ async function handleGetStatus(env: WorkerEnv, user: PublicUser): Promise<Respon
   )
     .bind(user.id)
     .first<Pick<SyncManifestRow, 'etag' | 'updated_at' | 'total_bytes' | 'entry_count'>>();
+  const usage = await readUserUsage(env, user.id);
 
   return jsonResponse({
     hasData: row !== null,
     entryCount: row?.entry_count ?? 0,
     totalBytes: row?.total_bytes ?? 0,
+    pendingBytes: Math.max(0, usage.total - usage.committed),
     quotaBytes: getQuotaBytes(env),
     updatedAt: row?.updated_at ?? null,
     etag: row?.etag ?? '',
@@ -288,34 +443,51 @@ async function handlePutEntry(
     return errorResponse(400, 'INVALID_HASH', 'A valid content hash query parameter is required.');
   }
 
+  const declaredLength = Number(request.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_SINGLE_ENTRY_BYTES) {
+    return errorResponse(413, 'ENTRY_TOO_LARGE', 'Sync entry exceeds maximum allowed size.');
+  }
   const rawBody = await request.text();
-  const size = byteSize(rawBody);
-  if (size > MAX_SINGLE_ENTRY_BYTES) {
+  if (byteSize(rawBody) > MAX_SINGLE_ENTRY_BYTES) {
     return errorResponse(413, 'ENTRY_TOO_LARGE', 'Sync entry exceeds maximum allowed size.');
   }
 
-  const quotaBytes = getQuotaBytes(env);
-  const existingRow = await env.DB.prepare(
-    'SELECT total_bytes FROM sync_manifests WHERE user_id = ?',
+  const r2Key = userEntryR2Key(user.id, entryKey, contentHash);
+  const alreadyCommitted = await env.DB.prepare(
+    'SELECT size_bytes FROM sync_entries WHERE user_id = ? AND r2_key = ?',
   )
-    .bind(user.id)
-    .first<{ total_bytes: number }>();
-  const prevEntry = await env.DB.prepare(
-    'SELECT size_bytes FROM sync_entries WHERE user_id = ? AND entry_key = ?',
-  )
-    .bind(user.id, entryKey)
+    .bind(user.id, r2Key)
     .first<{ size_bytes: number }>();
-
-  const projected = (existingRow?.total_bytes ?? 0) - (prevEntry?.size_bytes ?? 0) + size;
-  if (projected > quotaBytes) {
-    return errorResponse(413, 'STORAGE_QUOTA_EXCEEDED', 'Cloud library storage quota exceeded.');
+  if (alreadyCommitted) {
+    // Content-addressed: the identical version is already stored; nothing new to bill.
+    return jsonResponse({
+      ok: true,
+      key: entryKey,
+      hash: contentHash,
+      sizeBytes: alreadyCommitted.size_bytes,
+    });
   }
 
+  await sweepQuietly(env, user.id);
+
   const encoded = await encodeBlobForStorage(rawBody, env.SYNC_ENCRYPTION_KEY, user.id);
-  const r2Key = userEntryR2Key(user.id, entryKey, contentHash);
-  await env.LIBRARY_BUCKET.put(r2Key, encoded, {
-    httpMetadata: { contentType: 'application/json; charset=utf-8' },
-  });
+  const size = byteSize(encoded);
+  const reserved = await reserveBlobs(
+    env,
+    user.id,
+    [{ r2Key, entryKey, size }],
+    Date.now() + PENDING_BLOB_TTL_MS,
+  );
+  if (!reserved) return quotaExceeded();
+
+  try {
+    await env.LIBRARY_BUCKET.put(r2Key, encoded, {
+      httpMetadata: { contentType: 'application/json; charset=utf-8' },
+    });
+  } catch (error) {
+    await releaseBlobs(env, user.id, [r2Key]);
+    throw error;
+  }
 
   return jsonResponse({ ok: true, key: entryKey, hash: contentHash, sizeBytes: size });
 }
@@ -349,136 +521,186 @@ function validateInlineEntries(
   return { ok: true, entries };
 }
 
-async function resolveCommittedEntries(
+/** Encodes inline entries that are not already committed under the same content-addressed key. */
+async function encodeNewInlineEntries(
   env: WorkerEnv,
   userId: string,
   manifest: IncomingManifest,
   inlineEntries: Record<string, string>,
+  committedR2Keys: Set<string>,
+): Promise<EncodedInlineEntry[]> {
+  const pending = Object.entries(inlineEntries).flatMap(([key, value]) => {
+    const entry = manifest.entries[key];
+    if (!entry) return [];
+    const r2Key = userEntryR2Key(userId, key, entry.hash);
+    return committedR2Keys.has(r2Key) ? [] : [{ key, value, r2Key }];
+  });
+  return Promise.all(
+    pending.map(async ({ key, value, r2Key }) => {
+      const encoded = await encodeBlobForStorage(value, env.SYNC_ENCRYPTION_KEY, userId);
+      return { r2Key, entryKey: key, size: byteSize(encoded), encoded };
+    }),
+  );
+}
+
+async function resolveCommittedEntries(
+  env: WorkerEnv,
+  userId: string,
+  manifest: IncomingManifest,
+  inlineByR2Key: Map<string, EncodedInlineEntry>,
   existingByKey: Map<string, SyncEntryRow>,
 ): Promise<
-  | { ok: true; meta: Map<string, { r2Key: string; size: number }>; totalBytes: number }
-  | { ok: false; response: Response }
+  { ok: true; meta: Map<string, EntryMeta>; totalBytes: number } | { ok: false; response: Response }
 > {
-  const meta = new Map<string, { r2Key: string; size: number }>();
+  const committedByR2Key = new Map([...existingByKey.values()].map((row) => [row.r2_key, row]));
+  const pendingRows = await env.DB.prepare(
+    'SELECT r2_key, size_bytes, expires_at FROM sync_pending_blobs WHERE user_id = ? AND expires_at > ?',
+  )
+    .bind(userId, Date.now())
+    .all<PendingBlobRow>();
+  const pendingByR2Key = new Map(pendingRows.results.map((row) => [row.r2_key, row]));
+
+  const meta = new Map<string, EntryMeta>();
   let totalBytes = 0;
 
   for (const [key, entry] of Object.entries(manifest.entries)) {
     const r2Key = userEntryR2Key(userId, key, entry.hash);
+    const size =
+      inlineByR2Key.get(r2Key)?.size ??
+      committedByR2Key.get(r2Key)?.size_bytes ??
+      (pendingByR2Key.has(r2Key) && (await env.LIBRARY_BUCKET.head(r2Key))
+        ? pendingByR2Key.get(r2Key)!.size_bytes
+        : undefined);
 
-    if (key in inlineEntries) {
-      const size = byteSize(inlineEntries[key]!);
-      meta.set(key, { r2Key, size });
-      totalBytes += size;
-      continue;
-    }
-
-    const existing = existingByKey.get(key);
-    if (existing && existing.content_hash === entry.hash && existing.r2_key === r2Key) {
-      meta.set(key, { r2Key, size: existing.size_bytes });
-      totalBytes += existing.size_bytes;
-      continue;
-    }
-
-    const staged = await env.LIBRARY_BUCKET.head(r2Key);
-    if (!staged) {
+    if (size === undefined) {
       return {
         ok: false,
         response: errorResponse(400, 'MISSING_ENTRY_BLOB', `Missing uploaded blob for ${key}.`),
       };
     }
-    meta.set(key, { r2Key, size: staged.size });
-    totalBytes += staged.size;
+    meta.set(key, { r2Key, size });
+    totalBytes += size;
   }
 
   return { ok: true, meta, totalBytes };
 }
 
-async function persistCommitToD1(
+function buildManifestStatement(
   env: WorkerEnv,
   userId: string,
   manifest: IncomingManifest,
   manifestJson: string,
   newEtag: string,
   nowIso: string,
-  entryMeta: Map<string, { r2Key: string; size: number }>,
   totalBytes: number,
+  mode: { force: boolean; hasExisting: boolean; expectedEtag: string },
+): D1PreparedStatement {
+  const entryCount = Object.keys(manifest.entries).length;
+  const values = [userId, manifest.schemaVersion, manifestJson, newEtag, nowIso, totalBytes];
+
+  if (mode.force || !mode.hasExisting) {
+    const verb = mode.force ? 'INSERT OR REPLACE' : 'INSERT OR IGNORE';
+    return env.DB.prepare(
+      `${verb} INTO sync_manifests (user_id, schema_version, manifest_json, etag, updated_at, total_bytes, entry_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(...values, entryCount);
+  }
+  return env.DB.prepare(
+    `UPDATE sync_manifests
+     SET schema_version = ?2, manifest_json = ?3, etag = ?4, updated_at = ?5, total_bytes = ?6, entry_count = ?7
+     WHERE user_id = ?1 AND etag = ?8`,
+  ).bind(...values, entryCount, mode.expectedEtag);
+}
+
+/**
+ * Builds the single D1 batch (one implicit SQLite transaction) for a commit. The manifest CAS
+ * runs first; every other statement is guarded by "manifest now has newEtag", so a lost CAS
+ * changes nothing, and any statement failure rolls back the manifest together with entries.
+ */
+function buildCommitBatch(
+  env: WorkerEnv,
+  userId: string,
+  newEtag: string,
+  nowIso: string,
+  manifestStmt: D1PreparedStatement,
+  changed: Array<{ k: string; h: string; r: string; s: number }>,
+  retired: Array<{ k: string; r: string; s: number }>,
+  removedKeys: string[],
+): D1PreparedStatement[] {
+  return [
+    manifestStmt,
+    env.DB.prepare(
+      `INSERT OR REPLACE INTO sync_entries (user_id, entry_key, content_hash, r2_key, size_bytes, updated_at)
+       SELECT ?1, json_extract(j.value, '$.k'), json_extract(j.value, '$.h'), json_extract(j.value, '$.r'),
+              json_extract(j.value, '$.s'), ?3
+       FROM json_each(?4) j WHERE ${COMMIT_GUARD_SQL}`,
+    ).bind(userId, newEtag, nowIso, JSON.stringify(changed)),
+    env.DB.prepare(
+      `INSERT OR REPLACE INTO sync_pending_blobs (r2_key, user_id, entry_key, size_bytes, expires_at)
+       SELECT json_extract(j.value, '$.r'), ?1, json_extract(j.value, '$.k'), json_extract(j.value, '$.s'), 0
+       FROM json_each(?3) j WHERE ${COMMIT_GUARD_SQL}`,
+    ).bind(userId, newEtag, JSON.stringify(retired)),
+    env.DB.prepare(
+      `DELETE FROM sync_entries
+       WHERE user_id = ?1 AND entry_key IN (SELECT value FROM json_each(?3)) AND ${COMMIT_GUARD_SQL}`,
+    ).bind(userId, newEtag, JSON.stringify(removedKeys)),
+    env.DB.prepare(
+      `DELETE FROM sync_pending_blobs
+       WHERE user_id = ?1 AND r2_key IN (SELECT r2_key FROM sync_entries WHERE user_id = ?1)
+         AND ${COMMIT_GUARD_SQL}`,
+    ).bind(userId, newEtag),
+  ];
+}
+
+function diffCommittedEntries(
+  manifest: IncomingManifest,
+  entryMeta: Map<string, EntryMeta>,
+  existingByKey: Map<string, SyncEntryRow>,
+): {
+  changed: Array<{ k: string; h: string; r: string; s: number }>;
+  retired: Array<{ k: string; r: string; s: number }>;
+  removedKeys: string[];
+} {
+  const changed = Object.entries(manifest.entries).flatMap(([key, entry]) => {
+    const info = entryMeta.get(key)!;
+    const existing = existingByKey.get(key);
+    const unchanged =
+      existing?.r2_key === info.r2Key &&
+      existing.content_hash === entry.hash &&
+      existing.size_bytes === info.size;
+    return unchanged ? [] : [{ k: key, h: entry.hash, r: info.r2Key, s: info.size }];
+  });
+  const activeR2Keys = new Set([...entryMeta.values()].map((item) => item.r2Key));
+  const retired = [...existingByKey.values()]
+    .filter((row) => !activeR2Keys.has(row.r2_key))
+    .map((row) => ({ k: row.entry_key, r: row.r2_key, s: row.size_bytes }));
+  const removedKeys = [...existingByKey.keys()].filter((key) => !(key in manifest.entries));
+  return { changed, retired, removedKeys };
+}
+
+async function writeInlineBlobs(env: WorkerEnv, blobs: EncodedInlineEntry[]): Promise<void> {
+  await Promise.all(
+    blobs.map((blob) =>
+      env.LIBRARY_BUCKET.put(blob.r2Key, blob.encoded, {
+        httpMetadata: { contentType: 'application/json; charset=utf-8' },
+      }),
+    ),
+  );
+}
+
+function checkCommitPrecondition(
   existingManifest: SyncManifestRow | null,
   expectedEtag: string,
   force: boolean,
-  obsoleteKeys: string[],
-): Promise<boolean> {
-  const entryCount = Object.keys(manifest.entries).length;
-  let manifestStmt: D1PreparedStatement;
-
-  if (force) {
-    manifestStmt = env.DB.prepare(
-      `INSERT OR REPLACE INTO sync_manifests (user_id, schema_version, manifest_json, etag, updated_at, total_bytes, entry_count)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(userId, manifest.schemaVersion, manifestJson, newEtag, nowIso, totalBytes, entryCount);
-  } else if (existingManifest) {
-    manifestStmt = env.DB.prepare(
-      `UPDATE sync_manifests
-       SET schema_version = ?, manifest_json = ?, etag = ?, updated_at = ?, total_bytes = ?, entry_count = ?
-       WHERE user_id = ? AND etag = ?`,
-    ).bind(
-      manifest.schemaVersion,
-      manifestJson,
-      newEtag,
-      nowIso,
-      totalBytes,
-      entryCount,
-      userId,
-      expectedEtag,
-    );
-  } else {
-    manifestStmt = env.DB.prepare(
-      `INSERT OR IGNORE INTO sync_manifests (user_id, schema_version, manifest_json, etag, updated_at, total_bytes, entry_count)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(userId, manifest.schemaVersion, manifestJson, newEtag, nowIso, totalBytes, entryCount);
+): Response | null {
+  if (force) return null;
+  if (existingManifest && existingManifest.etag !== expectedEtag) {
+    return syncConflict(existingManifest.etag);
   }
-
-  const manifestResult = await manifestStmt.run();
-  if (!force && (manifestResult.meta?.changes ?? 1) === 0) {
-    return false;
+  if (!existingManifest && expectedEtag) {
+    return syncConflict('');
   }
-
-  const entryStatements: D1PreparedStatement[] = [];
-  for (const [key, entry] of Object.entries(manifest.entries)) {
-    const info = entryMeta.get(key)!;
-    entryStatements.push(
-      env.DB.prepare(
-        `INSERT OR REPLACE INTO sync_entries (user_id, entry_key, content_hash, r2_key, size_bytes, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).bind(userId, key, entry.hash, info.r2Key, info.size, nowIso),
-    );
-  }
-  for (const removedKey of obsoleteKeys) {
-    entryStatements.push(
-      env.DB.prepare('DELETE FROM sync_entries WHERE user_id = ? AND entry_key = ?').bind(
-        userId,
-        removedKey,
-      ),
-    );
-  }
-
-  if (entryStatements.length > 0) {
-    await env.DB.batch(entryStatements);
-  }
-  return true;
-}
-
-function collectObsoleteR2Keys(
-  existingByKey: Map<string, SyncEntryRow>,
-  entryMeta: Map<string, { r2Key: string; size: number }>,
-): string[] {
-  const activeR2Keys = new Set([...entryMeta.values()].map((item) => item.r2Key));
-  const stale: string[] = [];
-  for (const row of existingByKey.values()) {
-    if (!activeR2Keys.has(row.r2_key)) {
-      stale.push(row.r2_key);
-    }
-  }
-  return stale;
+  return null;
 }
 
 async function handleCommit(
@@ -507,18 +729,10 @@ async function handleCommit(
     .bind(user.id)
     .first<SyncManifestRow>();
 
-  if (!force) {
-    if (existingManifest && existingManifest.etag !== expectedEtag) {
-      return errorResponse(409, 'SYNC_CONFLICT', 'Remote library changed concurrently.', {
-        currentEtag: existingManifest.etag,
-      });
-    }
-    if (!existingManifest && expectedEtag) {
-      return errorResponse(409, 'SYNC_CONFLICT', 'Remote library state changed concurrently.', {
-        currentEtag: '',
-      });
-    }
-  }
+  const preconditionError = checkCommitPrecondition(existingManifest, expectedEtag, force);
+  if (preconditionError) return preconditionError;
+
+  await sweepQuietly(env, user.id);
 
   const existingEntriesResult = await env.DB.prepare(
     'SELECT entry_key, content_hash, r2_key, size_bytes FROM sync_entries WHERE user_id = ?',
@@ -527,60 +741,70 @@ async function handleCommit(
     .all<SyncEntryRow>();
   const existingByKey = new Map(existingEntriesResult.results.map((r) => [r.entry_key, r]));
 
-  const resolved = await resolveCommittedEntries(
+  const inlineBlobs = await encodeNewInlineEntries(
     env,
     user.id,
     manifest,
     inlineResult.entries,
+    new Set(existingEntriesResult.results.map((r) => r.r2_key)),
+  );
+  const inlineByR2Key = new Map(inlineBlobs.map((blob) => [blob.r2Key, blob]));
+
+  const resolved = await resolveCommittedEntries(
+    env,
+    user.id,
+    manifest,
+    inlineByR2Key,
     existingByKey,
   );
   if (!resolved.ok) return resolved.response;
+  if (resolved.totalBytes > getQuotaBytes(env)) return quotaExceeded();
 
-  const quotaBytes = getQuotaBytes(env);
-  if (resolved.totalBytes > quotaBytes) {
-    return errorResponse(413, 'STORAGE_QUOTA_EXCEEDED', 'Cloud library storage quota exceeded.');
+  if (!(await reserveBlobs(env, user.id, inlineBlobs, Date.now() + PENDING_BLOB_TTL_MS))) {
+    return quotaExceeded();
   }
+  const inlineR2Keys = inlineBlobs.map((blob) => blob.r2Key);
 
-  await Promise.all(
-    Object.entries(inlineResult.entries).map(async ([key, value]) => {
-      const info = resolved.meta.get(key);
-      if (!info) return;
-      const encoded = await encodeBlobForStorage(value, env.SYNC_ENCRYPTION_KEY, user.id);
-      await env.LIBRARY_BUCKET.put(info.r2Key, encoded, {
-        httpMetadata: { contentType: 'application/json; charset=utf-8' },
-      });
-    }),
-  );
-
+  let committed = false;
   const nowIso = new Date().toISOString();
   const normalizedManifest: IncomingManifest = { ...manifest, updatedAt: nowIso };
   const manifestJson = JSON.stringify(normalizedManifest);
-  const newEtag = await computeEtag(`${user.id}:${nowIso}:${manifestJson}`);
-
-  const obsoleteEntryKeys = [...existingByKey.keys()].filter((key) => !(key in manifest.entries));
-  const committed = await persistCommitToD1(
-    env,
-    user.id,
-    normalizedManifest,
-    manifestJson,
-    newEtag,
-    nowIso,
-    resolved.meta,
-    resolved.totalBytes,
-    existingManifest,
-    expectedEtag,
-    force,
-    obsoleteEntryKeys,
-  );
-
-  if (!committed) {
-    return errorResponse(409, 'SYNC_CONFLICT', 'Remote library changed concurrently.');
+  const newEtag = await computeEtag(`${user.id}:${nowIso}:${randomToken(8)}:${manifestJson}`);
+  try {
+    await writeInlineBlobs(env, inlineBlobs);
+    const diff = diffCommittedEntries(normalizedManifest, resolved.meta, existingByKey);
+    const manifestStmt = buildManifestStatement(
+      env,
+      user.id,
+      normalizedManifest,
+      manifestJson,
+      newEtag,
+      nowIso,
+      resolved.totalBytes,
+      { force, hasExisting: existingManifest !== null, expectedEtag },
+    );
+    const results = await env.DB.batch(
+      buildCommitBatch(
+        env,
+        user.id,
+        newEtag,
+        nowIso,
+        manifestStmt,
+        diff.changed,
+        diff.retired,
+        diff.removedKeys,
+      ),
+    );
+    committed = (results[0]?.meta?.changes ?? 0) > 0;
+  } finally {
+    if (!committed) await releaseBlobs(env, user.id, inlineR2Keys);
   }
 
-  const staleR2Keys = collectObsoleteR2Keys(existingByKey, resolved.meta);
-  if (staleR2Keys.length > 0) {
-    await env.LIBRARY_BUCKET.delete(staleR2Keys);
-  }
+  if (!committed) return syncConflict();
+
+  // Superseded blobs were retired (expires_at = 0) inside the transaction; delete them now.
+  // If R2 is unavailable they stay tracked (and counted) until the next sweep succeeds.
+  await sweepQuietly(env, user.id);
 
   return jsonResponse(
     {
@@ -596,9 +820,20 @@ async function handleCommit(
 }
 
 async function handleDeleteLibrary(env: WorkerEnv, user: PublicUser): Promise<Response> {
+  // 1) Atomically detach the library in D1 while keeping every blob tracked for deletion.
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR REPLACE INTO sync_pending_blobs (r2_key, user_id, entry_key, size_bytes, expires_at)
+       SELECT r2_key, user_id, entry_key, size_bytes, 0 FROM sync_entries WHERE user_id = ?`,
+    ).bind(user.id),
+    env.DB.prepare('UPDATE sync_pending_blobs SET expires_at = 0 WHERE user_id = ?').bind(user.id),
+    env.DB.prepare('DELETE FROM sync_entries WHERE user_id = ?').bind(user.id),
+    env.DB.prepare('DELETE FROM sync_manifests WHERE user_id = ?').bind(user.id),
+  ]);
+
+  // 2) Remove every object under the user's prefix (including untracked legacy objects).
   const prefix = `users/${user.id}/`;
   let cursor: string | undefined;
-
   do {
     const page = await env.LIBRARY_BUCKET.list({
       prefix,
@@ -611,10 +846,8 @@ async function handleDeleteLibrary(env: WorkerEnv, user: PublicUser): Promise<Re
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
 
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM sync_entries WHERE user_id = ?').bind(user.id),
-    env.DB.prepare('DELETE FROM sync_manifests WHERE user_id = ?').bind(user.id),
-  ]);
+  // 3) Only forget the reservations once R2 deletion succeeded; otherwise the sweep retries.
+  await env.DB.prepare('DELETE FROM sync_pending_blobs WHERE user_id = ?').bind(user.id).run();
 
   return jsonResponse({ ok: true });
 }

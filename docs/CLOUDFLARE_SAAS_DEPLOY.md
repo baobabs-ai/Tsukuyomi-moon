@@ -6,11 +6,13 @@ This deployment runs the English-first Tsukuyomi web translator (`dist/spa`) alo
 
 - **English-first UI & translation defaults** (`en-US`), while keeping full multilingual support (`en-US`, `zh-CN`, `zh-TW`).
 - **No third-party CORS proxy or upstream analytics**: user BYOK AI API keys go directly from the browser to OpenAI, Anthropic, Google Gemini, DeepSeek, or custom endpoints (no `cors.rozx.moe`).
-- **Built-in Japanese novel scraper proxy** (`/api/kakuyomu/*`, `/api/ncode/*`, `/api/novel18/*` with automatic `over18=yes`, `/api/syosetu/*`) strictly allowlisted on your own Worker so Kakuyomu, Syosetu/Narou, Novel18, and Hameln imports work in the browser without external proxies.
+- **Built-in Japanese novel scraper proxy** (`/api/kakuyomu/*`, `/api/ncode/*`, `/api/novel18/*` with automatic `over18=yes`, `/api/syosetu/*`) strictly allowlisted on your own Worker so Kakuyomu, Syosetu/Narou, Novel18, and Hameln imports work in the browser without external proxies. Upstream pages are returned **wrapped in JSON** (`{ contents, status, url }`, `Content-Disposition: attachment`, `CSP: sandbox`), so third-party HTML/JS can never execute on your app's origin. Responses are capped at 5 MiB with a 20 s timeout.
 - **User accounts & private cloud libraries**:
-  - Email + password registration/sign-in (PBKDF2-SHA256 `100,000` iterations, `HttpOnly; Secure; SameSite=Lax` cookies, CSRF Origin checks, D1 rate limiting).
-  - Optional **Google OAuth 2.0 (PKCE)** sign-in (auto-enabled when secrets are configured).
-  - Strict per-user D1 + R2 isolation (`users/<userId>/blobs/...`), optimistic concurrency (`ETag` / `409 Conflict`), optional server-side AES-256-GCM encryption at rest (`SYNC_ENCRYPTION_KEY`), and automatic local workspace cleanup when signing out or switching accounts.
+  - Email + password registration/sign-in (PBKDF2-SHA256 `100,000` iterations, `HttpOnly; Secure; SameSite=Lax` cookies, CSRF Origin checks, atomic D1 rate limiting, constant-time responses for unknown accounts).
+  - Optional **Google OAuth 2.0 (PKCE)** sign-in. The OAuth `state` is bound to the initiating browser with an `HttpOnly` cookie, and Google accounts are **never auto-linked by email** to an existing password account (the user is told to sign in with their password instead).
+  - Strict per-user D1 + R2 isolation (`users/<userId>/blobs/...`), atomic commits (manifest + entry index in one D1 batch, `ETag` / `409 Conflict`), optional server-side AES-256-GCM encryption at rest (`SYNC_ENCRYPTION_KEY`), and automatic local workspace cleanup when signing out or switching accounts.
+  - **Bring-your-own-key stays on the device**: model API keys, custom request headers, and Tavily / Firecrawl keys are stripped before hashing and upload and are never stored by the Worker.
+  - **Strict 250 MiB quota per user**: staged uploads reserve space before they are written to R2 and count against the quota; abandoned uploads expire after 1 hour and are deleted by the hourly cron.
 
 ---
 
@@ -23,13 +25,18 @@ npx wrangler d1 create saltedfish-translator-db
 npx wrangler r2 bucket create saltedfish-translator-library
 ```
 
-Copy the `database_id` returned by `wrangler d1 create` into `wrangler.jsonc` (replacing `REPLACE_WITH_YOUR_D1_DATABASE_ID`).
+> [!IMPORTANT]
+> `wrangler.jsonc` ships with the placeholder `"database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"` on purpose — this repository must not contain your account's IDs. **Replace it with the `database_id` printed by `wrangler d1 create` before your first deploy.** `wrangler deploy` will fail against Cloudflare until you do.
 
-### 2. Apply the D1 migration
+### 2. Apply the D1 migrations
+
+Apply **all** migrations in `migrations/` (currently `0001_initial.sql` and `0002_security_hardening.sql`). Run this again after every update that adds a migration:
 
 ```bash
 npx wrangler d1 migrations apply saltedfish-translator-db --remote
 ```
+
+`0002_security_hardening.sql` adds the `sync_pending_blobs` upload-reservation table and binds Google OAuth state to the browser. The Worker will not work correctly without it.
 
 ### 3. (Recommended) Set optional secrets
 
@@ -54,6 +61,8 @@ bun run build:spa
 npx wrangler deploy
 ```
 
+`wrangler.jsonc` also registers an **hourly cron trigger** (`17 * * * *`). It runs `worker/maintenance.ts`, which purges expired sessions, OAuth states and stale rate-limit rows, and deletes abandoned (unreferenced, expired) staged R2 uploads. No extra setup is needed — `wrangler deploy` creates the trigger.
+
 ### 5. Attach your custom domain
 
 In the Cloudflare Dashboard → **Workers & Pages** → `saltedfish-translator` → **Settings** → **Domains & Routes** → **Add Custom Domain**:
@@ -70,3 +79,5 @@ bun run build:spa
 npx wrangler d1 migrations apply saltedfish-translator-db --local
 npx wrangler dev
 ```
+
+Trigger the scheduled maintenance locally with `npx wrangler dev --test-scheduled` and `curl "http://127.0.0.1:8787/__scheduled?cron=17+*+*+*+*"`.
