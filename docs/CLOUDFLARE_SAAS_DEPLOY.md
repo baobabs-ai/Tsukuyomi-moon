@@ -6,7 +6,7 @@ This deployment runs the English-first Tsukuyomi web translator (`dist/spa`) alo
 
 - **English-first UI & translation defaults** (`en-US`), while keeping full multilingual support (`en-US`, `zh-CN`, `zh-TW`).
 - **No third-party CORS proxy or upstream analytics**: user BYOK AI API keys go directly from the browser to OpenAI, Anthropic, Google Gemini, DeepSeek, or custom endpoints (no `cors.rozx.moe`).
-- **Built-in Japanese novel scraper proxy** (`/api/kakuyomu/*`, `/api/ncode/*`, `/api/novel18/*` with automatic `over18=yes`, `/api/syosetu/*`) strictly allowlisted on your own Worker so Kakuyomu, Syosetu/Narou, Novel18, and Hameln imports work in the browser without external proxies. Upstream pages are returned **wrapped in JSON** (`{ contents, status, url }`, `Content-Disposition: attachment`, `CSP: sandbox`), so third-party HTML/JS can never execute on your app's origin. Responses are capped at 5 MiB with a 20 s timeout.
+- **Built-in Japanese & Chinese novel scraper proxy** (`/api/kakuyomu/*`, `/api/ncode/*`, `/api/novel18/*` with automatic `over18=yes`, `/api/syosetu/*`, `/api/ixdzs8/*` plus `/api/ixdzs8/novel/clist?bid=<digits>`, and `/api/xs8/*`) strictly allowlisted on your own Worker so Kakuyomu, Syosetu/Narou, Novel18, Hameln, `ixdzs8.com`, and `xs8.cn` imports work in the browser without external proxies. Upstream pages are returned **wrapped in JSON** (`{ contents, status, url }`, `Content-Disposition: attachment`, `CSP: sandbox`), so third-party HTML/JS can never execute on your app's origin. Responses are capped at 5 MiB with a 20 s timeout and support HTTP header + `<meta charset>` fallback decoding (UTF-8 / GBK / GB18030).
 - **User accounts & private cloud libraries**:
   - Email + password registration/sign-in (PBKDF2-SHA256 `100,000` iterations, `HttpOnly; Secure; SameSite=Lax` cookies, CSRF Origin checks, atomic D1 rate limiting, constant-time responses for unknown accounts).
   - Optional **Google OAuth 2.0 (PKCE)** sign-in. The OAuth `state` is bound to the initiating browser with an `HttpOnly` cookie, and Google accounts are **never auto-linked by email** to an existing password account (the user is told to sign in with their password instead).
@@ -46,12 +46,20 @@ Encrypt R2 library blobs per-user at rest with a 32-byte base64 key:
 openssl rand -base64 32 | npx wrangler secret put SYNC_ENCRYPTION_KEY
 ```
 
-To enable **"Continue with Google"** sign-in, create a Google OAuth 2.0 Web Client with redirect URI `https://app.saltedfishstories.com/api/auth/google/callback` and set:
+To enable **"Continue with Google"** sign-in:
+
+1. In Google Cloud Console → **APIs & Services → OAuth consent screen**, configure your app name (`Salted Fish Translator`) and **publish the consent screen to Production** (leaving it in *Testing* restricts login to manually listed test emails).
+2. Under **Credentials → Create Credentials → OAuth client ID → Web application**:
+   - Authorized JavaScript origin: `https://app.saltedfishstories.com`
+   - Authorized redirect URI: `https://app.saltedfishstories.com/api/auth/google/callback`
+3. Add the two secrets in Cloudflare (**Workers & Pages → saltedfish-translator → Settings → Variables and Secrets**) or via CLI:
 
 ```bash
 npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 ```
+
+Once deployed, `GET https://app.saltedfishstories.com/api/auth/me` will report `"providers": { "google": true }` and the **Continue with Google** button will appear automatically in the sign-in dialog.
 
 ### 4. Build and deploy
 

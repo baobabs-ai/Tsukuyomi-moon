@@ -9,13 +9,12 @@ type BuiltinSite = Extract<BookUpdateRecipe['engine'], { kind: 'builtin' }>['sit
 export function builtinSite(url: string): BuiltinSite | undefined {
   if (!NovelScraperFactory.getScraper(url)) return undefined;
   const host = new URL(url).hostname;
-  return host === 'novel18.syosetu.com'
-    ? 'novel18'
-    : host === 'ncode.syosetu.com'
-      ? 'ncode'
-      : host === 'kakuyomu.jp'
-        ? 'kakuyomu'
-        : 'syosetu-org';
+  if (host === 'novel18.syosetu.com') return 'novel18';
+  if (host === 'ncode.syosetu.com') return 'ncode';
+  if (host === 'kakuyomu.jp') return 'kakuyomu';
+  if (host === 'ixdzs8.com' || host.endsWith('.ixdzs8.com')) return 'ixdzs8';
+  if (host === 'xs8.cn' || host.endsWith('.xs8.cn')) return 'xs8';
+  return 'syosetu-org';
 }
 
 export function resolveRecipe(book: Pick<Novel, 'updateRecipe' | 'webUrl'>): {

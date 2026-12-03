@@ -3,10 +3,13 @@ import { errorResponse } from './http';
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const ACCEPT_HTML = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8';
-const ACCEPT_LANGUAGE = 'ja,en-US;q=0.9,en;q=0.8';
+const ACCEPT_LANGUAGE_JA = 'ja,en-US;q=0.9,en;q=0.8';
+const ACCEPT_LANGUAGE_ZH = 'zh-CN,zh;q=0.9,en;q=0.8';
 const MAX_UPSTREAM_BYTES = 5 * 1024 * 1024; // 5 MiB — far above any real chapter/TOC page
 const UPSTREAM_TIMEOUT_MS = 20_000;
 const BODYLESS_STATUSES = new Set([204, 205, 304]);
+const IXDZS8_BID_PATTERN = /^\d{1,12}$/;
+const IXDZS8_CLIST_PATH = '/api/ixdzs8/novel/clist';
 
 /** Headers that make the envelope inert even if a user navigates to the proxy URL directly. */
 const SAFE_ENVELOPE_HEADERS: Record<string, string> = {
@@ -21,17 +24,20 @@ const SAFE_ENVELOPE_HEADERS: Record<string, string> = {
 interface ScraperTarget {
   origin: string;
   extraCookie?: string;
+  acceptLanguage?: string;
 }
 
 /**
  * Strict allowlist matching src/services/proxy-fetch-plan.ts INTERNAL_PROXY_HOSTS
- * for Japanese web novel sites. Prevents SSRF and never forwards user session cookies.
+ * for supported Japanese & Chinese web novel sites. Prevents SSRF and never forwards user cookies.
  */
 const SCRAPER_TARGETS: Record<string, ScraperTarget> = {
   '/api/kakuyomu': { origin: 'https://kakuyomu.jp' },
   '/api/ncode': { origin: 'https://ncode.syosetu.com' },
   '/api/novel18': { origin: 'https://novel18.syosetu.com', extraCookie: 'over18=yes' },
   '/api/syosetu': { origin: 'https://syosetu.org' },
+  '/api/ixdzs8': { origin: 'https://ixdzs8.com', acceptLanguage: ACCEPT_LANGUAGE_ZH },
+  '/api/xs8': { origin: 'https://www.xs8.cn', acceptLanguage: ACCEPT_LANGUAGE_ZH },
 };
 
 const ALLOWED_REDIRECT_ORIGINS = new Set(Object.values(SCRAPER_TARGETS).map((t) => t.origin));
@@ -82,16 +88,28 @@ async function readCappedBody(response: Response): Promise<Uint8Array> {
   return merged;
 }
 
-function decodeUpstreamText(bytes: Uint8Array, contentType: string): string {
-  const charset = /charset=([^;]+)/i.exec(contentType)?.[1]?.trim().replace(/["']/g, '');
-  if (charset) {
-    try {
-      return new TextDecoder(charset).decode(bytes);
-    } catch {
-      // Unsupported label in this runtime — fall back to UTF-8 below.
-    }
+function sniffMetaCharset(bytes: Uint8Array): string | null {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 2048));
+  const match = /<meta\b[^>]*charset\s*=\s*["']?\s*([A-Za-z0-9_-]+)/i.exec(head);
+  return match?.[1]?.trim() || null;
+}
+
+function tryDecodeWithLabel(bytes: Uint8Array, label: string | null): string | null {
+  if (!label) return null;
+  try {
+    return new TextDecoder(label).decode(bytes);
+  } catch {
+    return null;
   }
-  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function decodeUpstreamText(bytes: Uint8Array, contentType: string): string {
+  const headerCharset = /charset=([^;]+)/i.exec(contentType)?.[1]?.trim().replace(/["']/g, '') ?? null;
+  return (
+    tryDecodeWithLabel(bytes, headerCharset) ??
+    tryDecodeWithLabel(bytes, sniffMetaCharset(bytes)) ??
+    new TextDecoder('utf-8').decode(bytes)
+  );
 }
 
 /**
@@ -109,6 +127,13 @@ function wrappedPageResponse(html: string, status: number, finalUrl: string): Re
   });
 }
 
+function handleProxyError(error: unknown): Response {
+  if (error instanceof UpstreamTooLargeError) {
+    return errorResponse(502, 'UPSTREAM_TOO_LARGE', 'Upstream page exceeds the size limit.');
+  }
+  return errorResponse(502, 'UPSTREAM_FETCH_ERROR', 'Could not reach upstream novel site.');
+}
+
 async function fetchFollowingSafeRedirects(
   startUrl: URL,
   headers: Headers,
@@ -116,7 +141,7 @@ async function fetchFollowingSafeRedirects(
   let currentUrl = startUrl;
   let upstreamRes: Response | null = null;
 
-  // Follow up to 3 redirects only while remaining on allowlisted Japanese novel origins
+  // Follow up to 3 redirects only while remaining on allowlisted novel origins
   for (let hop = 0; hop < 4; hop++) {
     upstreamRes = await fetch(currentUrl.toString(), {
       method: 'GET',
@@ -140,10 +165,52 @@ async function fetchFollowingSafeRedirects(
   return { response: upstreamRes, finalUrl: currentUrl };
 }
 
+/**
+ * Narrow, CSRF-safe GET adapter for ixdzs8.com's full chapter list API.
+ * Validates a numeric `bid` and translates it server-side into `POST https://ixdzs8.com/novel/html`
+ * without exposing a generic POST proxy.
+ */
+async function handleIxdzs8CatalogList(request: Request, url: URL): Promise<Response> {
+  if (request.method.toUpperCase() !== 'GET') {
+    return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Scraper proxy only supports GET requests.');
+  }
+  const bid = url.searchParams.get('bid') ?? '';
+  if (!IXDZS8_BID_PATTERN.test(bid)) {
+    return errorResponse(400, 'INVALID_BOOK_ID', 'A numeric ixdzs8 book ID is required.');
+  }
+
+  const upstreamUrl = 'https://ixdzs8.com/novel/html';
+  try {
+    const upstreamRes = await fetch(upstreamUrl, {
+      method: 'POST',
+      headers: {
+        'User-Agent': BROWSER_USER_AGENT,
+        Accept: ACCEPT_HTML,
+        'Accept-Language': ACCEPT_LANGUAGE_ZH,
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        Origin: 'https://ixdzs8.com',
+        Referer: `https://ixdzs8.com/read/${bid}/`,
+      },
+      body: `bid=${bid}`,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+    const bytes = await readCappedBody(upstreamRes);
+    const html = decodeUpstreamText(bytes, upstreamRes.headers.get('content-type') ?? '');
+    return wrappedPageResponse(html, upstreamRes.status, upstreamUrl);
+  } catch (error) {
+    return handleProxyError(error);
+  }
+}
+
 export async function handleScraperProxyRoute(
   request: Request,
   url: URL,
 ): Promise<Response | null> {
+  if (url.pathname === IXDZS8_CLIST_PATH) {
+    return handleIxdzs8CatalogList(request, url);
+  }
+
   const matched = matchScraperTarget(url);
   if (!matched) return null;
 
@@ -154,7 +221,7 @@ export async function handleScraperProxyRoute(
   const upstreamHeaders = new Headers({
     'User-Agent': BROWSER_USER_AGENT,
     Accept: ACCEPT_HTML,
-    'Accept-Language': ACCEPT_LANGUAGE,
+    'Accept-Language': matched.target.acceptLanguage ?? ACCEPT_LANGUAGE_JA,
     Referer: `${matched.target.origin}/`,
   });
   if (matched.target.extraCookie) {
@@ -169,9 +236,6 @@ export async function handleScraperProxyRoute(
     const html = decodeUpstreamText(bytes, fetched.response.headers.get('content-type') ?? '');
     return wrappedPageResponse(html, fetched.response.status, fetched.finalUrl.toString());
   } catch (error) {
-    if (error instanceof UpstreamTooLargeError) {
-      return errorResponse(502, 'UPSTREAM_TOO_LARGE', 'Upstream page exceeds the size limit.');
-    }
-    return errorResponse(502, 'UPSTREAM_FETCH_ERROR', 'Could not reach upstream novel site.');
+    return handleProxyError(error);
   }
 }
