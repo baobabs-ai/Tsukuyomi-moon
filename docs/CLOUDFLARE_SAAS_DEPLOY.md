@@ -81,3 +81,30 @@ npx wrangler dev
 ```
 
 Trigger the scheduled maintenance locally with `npx wrangler dev --test-scheduled` and `curl "http://127.0.0.1:8787/__scheduled?cron=17+*+*+*+*"`.
+
+---
+
+## Storage Tiers, 90-Day Inactivity Purge & Owner Admin Portal
+
+Migration `0003_wave1_storage_admin.sql` adds per-user storage quota overrides, activity/sync timestamps, account disablement, and the `admin_audit_logs` table. Apply it before deploying:
+
+```bash
+npx wrangler d1 migrations apply saltedfish-translator-db --remote
+```
+
+### Storage Quotas & Inactivity Policy
+- **Plan defaults:** `free` = **50 MiB** (overrideable with `FREE_STORAGE_QUOTA_BYTES`), `reader` = **250 MiB**, `pro` = **1 GiB**. Individual accounts can also receive a per-user `quota_bytes` override from `/admin`.
+- **Over-quota safety:** Accounts that exceed a lowered cap can still download, shrink, or delete their cloud library; only non-shrinking uploads over quota return `413`.
+- **Base64 cover protection:** Inline `data:image/...;base64,...` covers larger than 64 KiB stay on the user's device and are excluded from Cloud Sync uploads.
+- **90-day free inactivity purge:** The hourly cron (`worker/maintenance.ts`) removes stale cloud backups for `free` accounts whose `last_synced_at` and `last_active_at` are both older than 90 days. Accounts themselves are never deleted, and paid plans (`reader`, `pro`) are exempt.
+
+### Unlocking the Owner Admin Portal (`/admin`)
+The `/admin` dashboard and `/api/admin/*` endpoints are locked down by default (`403 FORBIDDEN`) until you configure the `ADMIN_EMAILS` Cloudflare Worker secret with a comma-separated list of owner emails (never commit admin emails to `wrangler.jsonc`):
+
+```bash
+npx wrangler secret put ADMIN_EMAILS
+# Example value: owner@saltedfishstories.com
+```
+
+Only account metadata, counts, and byte usage are ever exposed by `/api/admin/*`—private user books, chapters, and R2 blobs are never returned. For defense in depth, you can optionally place a **Cloudflare Zero Trust Access** policy in front of `https://app.saltedfishstories.com/admin*` requiring email OTP or hardware key authentication before requests even reach the Worker.
+

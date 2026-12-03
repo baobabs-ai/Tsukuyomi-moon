@@ -178,7 +178,7 @@ const handleDeleteCloudData = () => {
         />
       </SettingsField>
 
-      <CloudStorageBar v-if="authStore.cloudStatus" />
+      <CloudStorageBar v-if="authStore.cloudStatus" show-policy-notice />
 
       <p class="text-xs text-moon/60 m-0">
         <i class="pi pi-lock mr-1" aria-hidden="true" />{{ t('authUi.cloudSection.keysStayLocal') }}

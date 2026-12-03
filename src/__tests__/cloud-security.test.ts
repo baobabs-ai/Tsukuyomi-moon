@@ -19,9 +19,11 @@ import { compressSyncJson, parseStoredSyncJson } from 'src/services/sync-entry-c
 import { canonicalStringify } from 'src/utils/canonical-json';
 import { hashJson } from 'src/utils/content-hash';
 import {
+  MAX_CLOUD_INLINE_COVER_BYTES,
   restoreLocalModelCredentials,
   stripAIModelCredentials,
   stripAppSettingsCredentials,
+  stripCloudCredentials,
 } from 'src/utils/sync-strip';
 import { getDB } from 'src/utils/indexed-db';
 import type { AIModel } from 'src/services/ai/types/ai-model';
@@ -470,5 +472,32 @@ describe('Sign-out, saved Cloud Sync choice, delete-library and local wipe', () 
     expect(useBooksStore().books).toHaveLength(0);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(consumeAuthNotice()).toBe('account-switched');
+  });
+
+  it('strips oversized (>64 KiB) inline base64 covers from Cloud Sync payloads while keeping HTTPS and small thumbnails', () => {
+    const hugeBase64 = `data:image/png;base64,${'A'.repeat(MAX_CLOUD_INLINE_COVER_BYTES + 128)}`;
+    const smallBase64 = 'data:image/png;base64,iVBORw0KGgo=';
+    const httpsCover = 'https://cdn.example.com/cover.jpg';
+
+    const settingsStore = useSettingsStore();
+    const stripped = stripCloudCredentials({
+      appSettings: settingsStore.settings,
+      aiModels: [makeModel()],
+      novels: [
+        { ...makeNovel('b-huge', 'Huge Cover'), cover: { url: hugeBase64 } },
+        { ...makeNovel('b-small', 'Small Cover'), cover: { url: smallBase64 } },
+        { ...makeNovel('b-https', 'HTTPS Cover'), cover: { url: httpsCover } },
+      ],
+      coverHistory: [
+        { id: 'c-huge', url: hugeBase64, addedAt: new Date(1_700_000_000_000) },
+        { id: 'c-small', url: smallBase64, addedAt: new Date(1_700_000_000_000) },
+        { id: 'c-https', url: httpsCover, addedAt: new Date(1_700_000_000_000) },
+      ],
+    });
+
+    expect(stripped.novels[0]?.cover).toBeUndefined();
+    expect(stripped.novels[1]?.cover?.url).toBe(smallBase64);
+    expect(stripped.novels[2]?.cover?.url).toBe(httpsCover);
+    expect(stripped.coverHistory.map((item) => item.id)).toEqual(['c-small', 'c-https']);
   });
 });

@@ -6,7 +6,9 @@ import Menu from 'primevue/menu';
 import type { MenuItem } from 'primevue/menuitem';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { useAuthStore } from 'src/stores/auth';
 import { useBooksStore } from 'src/stores/books';
+import SidebarStoragePill from 'src/components/layout/SidebarStoragePill.vue';
 import type { Novel } from 'src/models/novel';
 import { useMainNavActive, type MainNavTab } from 'src/composables/useMainNavActive';
 import { isNavTabEnabled } from 'src/constants/features';
@@ -20,6 +22,7 @@ interface Props {
 withDefaults(defineProps<Props>(), { collapsed: false });
 
 const router = useRouter();
+const authStore = useAuthStore();
 const booksStore = useBooksStore();
 const menuContainerRef = ref<HTMLElement | null>(null);
 const activeTab = useMainNavActive();
@@ -113,6 +116,9 @@ const topNav = computed(() =>
 );
 
 const bottomNav = computed<NavEntry[]>(() => [
+  ...(authStore.user?.isAdmin === true
+    ? [{ label: i18nT('authUi.admin.navLabel'), icon: 'pi pi-shield', path: '/admin', tab: 'admin' as const }]
+    : []),
   { label: i18nT('libraryUi.settings'), icon: 'pi pi-cog', path: '/settings', tab: 'settings' },
   { label: i18nT('libraryUi.help'), icon: 'pi pi-question-circle', path: '/help', tab: 'help' },
 ]);
@@ -175,6 +181,7 @@ const bottomItems = computed<MenuItem[]>(() => [
     <div class="side-rail-spacer" />
 
     <div class="side-rail-items">
+      <SidebarStoragePill collapsed />
       <button
         v-for="item in bottomNav"
         :key="item.tab"
@@ -250,6 +257,7 @@ const bottomItems = computed<MenuItem[]>(() => [
 
     <div class="side-nav-foot">
       <div class="side-nav-divider" />
+      <SidebarStoragePill />
       <Menu :model="bottomItems" />
     </div>
   </aside>

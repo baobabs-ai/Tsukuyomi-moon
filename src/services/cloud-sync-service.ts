@@ -56,7 +56,11 @@ export interface CloudSyncStatus {
   hasData: boolean;
   entryCount: number;
   totalBytes: number;
+  pendingBytes?: number;
   quotaBytes: number;
+  plan?: string;
+  inactivityExpiryDays?: number | null;
+  lastSyncedAt?: number | null;
   updatedAt: string | null;
   etag: string;
 }

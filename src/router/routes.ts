@@ -24,6 +24,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'ai', component: () => import('src/pages/AIPage.vue') },
       { path: 'mcp', component: () => import('src/pages/AgentMcpPage.vue') },
       { path: 'settings', component: () => import('src/pages/SettingsPage.vue') },
+      { path: 'admin', component: () => import('src/pages/AdminPage.vue') },
       { path: 'help/:docId?', component: () => import('src/pages/HelpPage.vue') },
     ],
   },

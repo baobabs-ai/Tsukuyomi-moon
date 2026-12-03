@@ -224,14 +224,49 @@ export function stripAppSettingsCredentials<T extends AppSettings>(settings: T):
   return rest as T;
 }
 
-/** Applies both credential strips to an upload / fingerprint input. */
+export const MAX_CLOUD_INLINE_COVER_BYTES = 64 * 1024;
+const INLINE_BASE64_IMAGE_PREFIX = /^data:image\/[^;]+;base64,/i;
+
+function isOversizedInlineCoverUrl(url: string | undefined): boolean {
+  return (
+    typeof url === 'string' &&
+    INLINE_BASE64_IMAGE_PREFIX.test(url) &&
+    url.length > MAX_CLOUD_INLINE_COVER_BYTES
+  );
+}
+
+function stripNovelOversizedInlineCover(novel: Novel): Novel {
+  if (!novel?.cover || !isOversizedInlineCoverUrl(novel.cover.url)) return novel;
+  const { cover: _cover, ...rest } = novel;
+  return rest;
+}
+
+function stripOversizedInlineCoverHistory(covers: CoverHistoryItem[]): CoverHistoryItem[] {
+  return covers.filter((item) => !isOversizedInlineCoverUrl(item?.url));
+}
+
+/**
+ * Applies credential strips and strips oversized (>64 KiB) inline base64 cover images from
+ * Cloud Sync upload / fingerprint inputs so pasted large images stay local and never blow out R2.
+ */
 export function stripCloudCredentials<
-  T extends { appSettings: AppSettings; aiModels: AIModel[] },
+  T extends {
+    appSettings: AppSettings;
+    aiModels: AIModel[];
+    novels?: Novel[];
+    coverHistory?: CoverHistoryItem[];
+  },
 >(input: T): T {
   return {
     ...input,
     appSettings: stripAppSettingsCredentials(input.appSettings),
     aiModels: input.aiModels.map(stripAIModelCredentials),
+    ...(Array.isArray(input.novels)
+      ? { novels: input.novels.map(stripNovelOversizedInlineCover) }
+      : {}),
+    ...(Array.isArray(input.coverHistory)
+      ? { coverHistory: stripOversizedInlineCoverHistory(input.coverHistory) }
+      : {}),
   };
 }
 

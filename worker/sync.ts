@@ -1,8 +1,16 @@
+import { touchUserActivity } from './auth';
 import { computeEtag, decodeBlobFromStorage, encodeBlobForStorage, randomToken } from './crypto';
 import { errorResponse, jsonResponse, parseJsonBody } from './http';
 import type { D1PreparedStatement, PublicUser, WorkerEnv } from './types';
 
-const DEFAULT_MAX_USER_STORAGE_BYTES = 250 * 1024 * 1024; // 250 MiB per account
+export const PLAN_QUOTA_BYTES: Record<string, number> = {
+  free: 50 * 1024 * 1024, // 50 MiB
+  reader: 250 * 1024 * 1024, // 250 MiB
+  pro: 1024 * 1024 * 1024, // 1 GiB
+};
+export const FREE_INACTIVITY_TTL_DAYS = 90;
+export const FREE_INACTIVITY_TTL_MS = FREE_INACTIVITY_TTL_DAYS * 24 * 60 * 60 * 1000;
+
 const MAX_SINGLE_ENTRY_BYTES = 8 * 1024 * 1024; // 8 MiB compressed blob per entry
 const MAX_COMMIT_BODY_BYTES = 12 * 1024 * 1024; // 12 MiB inline commit request
 const MAX_BATCH_GET_KEYS = 100;
@@ -36,6 +44,7 @@ interface SyncManifestRow {
   manifest_json: string;
   etag: string;
   updated_at: string;
+  last_synced_at: number;
   total_bytes: number;
   entry_count: number;
 }
@@ -121,9 +130,33 @@ function userEntryR2Key(userId: string, entryKey: string, contentHash: string): 
   return `users/${userId}/blobs/${encodeURIComponent(entryKey)}/${contentHash}.json`;
 }
 
-function getQuotaBytes(env: WorkerEnv): number {
-  const parsed = Number(env.MAX_USER_STORAGE_BYTES);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_USER_STORAGE_BYTES;
+export function resolveUserQuotaBytes(
+  env: WorkerEnv,
+  plan: string,
+  quotaOverride: number | null | undefined,
+): number {
+  if (typeof quotaOverride === 'number' && Number.isFinite(quotaOverride) && quotaOverride >= 0) {
+    return quotaOverride;
+  }
+  const globalOverride = Number(env.MAX_USER_STORAGE_BYTES);
+  if (Number.isFinite(globalOverride) && globalOverride > 0) return globalOverride;
+  if (plan === 'free') {
+    const freeOverride = Number(env.FREE_STORAGE_QUOTA_BYTES);
+    if (Number.isFinite(freeOverride) && freeOverride > 0) return freeOverride;
+    return PLAN_QUOTA_BYTES.free!;
+  }
+  return PLAN_QUOTA_BYTES[plan] ?? PLAN_QUOTA_BYTES.free!;
+}
+
+async function loadUserQuota(
+  env: WorkerEnv,
+  user: PublicUser,
+): Promise<{ plan: string; quotaBytes: number }> {
+  const row = await env.DB.prepare('SELECT plan, quota_bytes FROM users WHERE id = ?')
+    .bind(user.id)
+    .first<{ plan: string; quota_bytes: number | null }>();
+  const plan = row?.plan ?? user.plan;
+  return { plan, quotaBytes: resolveUserQuotaBytes(env, plan, row?.quota_bytes) };
 }
 
 function byteSize(text: string): number {
@@ -184,7 +217,7 @@ function validateManifest(raw: unknown): IncomingManifest | null {
 
 /**
  * Atomically reserves R2 space for a set of blobs. The single INSERT … SELECT only writes
- * rows when committed + pending + requested bytes stay within the quota, so concurrent
+ * rows when committed + pending + requested bytes stay within `quotaLimit`, so concurrent
  * uploads can never jointly overshoot it.
  */
 async function reserveBlobs(
@@ -192,6 +225,7 @@ async function reserveBlobs(
   userId: string,
   items: BlobReservation[],
   expiresAt: number,
+  quotaLimit: number,
 ): Promise<boolean> {
   if (items.length === 0) return true;
   const payload = JSON.stringify(items.map((i) => ({ r: i.r2Key, k: i.entryKey, s: i.size })));
@@ -209,7 +243,7 @@ async function reserveBlobs(
       payload,
       expiresAt,
       requested,
-      getQuotaBytes(env),
+      quotaLimit,
     )
     .run();
   return (result.meta?.changes ?? 0) > 0;
@@ -323,19 +357,27 @@ async function handleGetManifest(
 }
 
 async function handleGetStatus(env: WorkerEnv, user: PublicUser): Promise<Response> {
-  const row = await env.DB.prepare(
-    'SELECT etag, updated_at, total_bytes, entry_count FROM sync_manifests WHERE user_id = ?',
-  )
-    .bind(user.id)
-    .first<Pick<SyncManifestRow, 'etag' | 'updated_at' | 'total_bytes' | 'entry_count'>>();
-  const usage = await readUserUsage(env, user.id);
+  const [row, usage, quotaInfo] = await Promise.all([
+    env.DB.prepare(
+      'SELECT etag, updated_at, last_synced_at, total_bytes, entry_count FROM sync_manifests WHERE user_id = ?',
+    )
+      .bind(user.id)
+      .first<
+        Pick<SyncManifestRow, 'etag' | 'updated_at' | 'last_synced_at' | 'total_bytes' | 'entry_count'>
+      >(),
+    readUserUsage(env, user.id),
+    loadUserQuota(env, user),
+  ]);
 
   return jsonResponse({
     hasData: row !== null,
     entryCount: row?.entry_count ?? 0,
     totalBytes: row?.total_bytes ?? 0,
     pendingBytes: Math.max(0, usage.total - usage.committed),
-    quotaBytes: getQuotaBytes(env),
+    quotaBytes: quotaInfo.quotaBytes,
+    plan: quotaInfo.plan,
+    inactivityExpiryDays: quotaInfo.plan === 'free' ? FREE_INACTIVITY_TTL_DAYS : null,
+    lastSyncedAt: row?.last_synced_at ? Number(row.last_synced_at) : null,
     updatedAt: row?.updated_at ?? null,
     etag: row?.etag ?? '',
   });
@@ -470,6 +512,7 @@ async function handlePutEntry(
 
   await sweepQuietly(env, user.id);
 
+  const { quotaBytes } = await loadUserQuota(env, user);
   const encoded = await encodeBlobForStorage(rawBody, env.SYNC_ENCRYPTION_KEY, user.id);
   const size = byteSize(encoded);
   const reserved = await reserveBlobs(
@@ -477,6 +520,7 @@ async function handlePutEntry(
     user.id,
     [{ r2Key, entryKey, size }],
     Date.now() + PENDING_BLOB_TTL_MS,
+    quotaBytes,
   );
   if (!reserved) return quotaExceeded();
 
@@ -592,23 +636,24 @@ function buildManifestStatement(
   manifestJson: string,
   newEtag: string,
   nowIso: string,
+  nowMs: number,
   totalBytes: number,
   mode: { force: boolean; hasExisting: boolean; expectedEtag: string },
 ): D1PreparedStatement {
   const entryCount = Object.keys(manifest.entries).length;
-  const values = [userId, manifest.schemaVersion, manifestJson, newEtag, nowIso, totalBytes];
+  const values = [userId, manifest.schemaVersion, manifestJson, newEtag, nowIso, nowMs, totalBytes];
 
   if (mode.force || !mode.hasExisting) {
     const verb = mode.force ? 'INSERT OR REPLACE' : 'INSERT OR IGNORE';
     return env.DB.prepare(
-      `${verb} INTO sync_manifests (user_id, schema_version, manifest_json, etag, updated_at, total_bytes, entry_count)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `${verb} INTO sync_manifests (user_id, schema_version, manifest_json, etag, updated_at, last_synced_at, total_bytes, entry_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(...values, entryCount);
   }
   return env.DB.prepare(
     `UPDATE sync_manifests
-     SET schema_version = ?2, manifest_json = ?3, etag = ?4, updated_at = ?5, total_bytes = ?6, entry_count = ?7
-     WHERE user_id = ?1 AND etag = ?8`,
+     SET schema_version = ?2, manifest_json = ?3, etag = ?4, updated_at = ?5, last_synced_at = ?6, total_bytes = ?7, entry_count = ?8
+     WHERE user_id = ?1 AND etag = ?9`,
   ).bind(...values, entryCount, mode.expectedEtag);
 }
 
@@ -703,6 +748,28 @@ function checkCommitPrecondition(
   return null;
 }
 
+async function checkAndReserveCommitQuota(
+  env: WorkerEnv,
+  user: PublicUser,
+  existingCommittedBytes: number,
+  nextTotalBytes: number,
+  inlineBlobs: EncodedInlineEntry[],
+): Promise<boolean> {
+  const { quotaBytes } = await loadUserQuota(env, user);
+  const isShrinkingOverQuota =
+    existingCommittedBytes > quotaBytes && nextTotalBytes < existingCommittedBytes;
+  if (nextTotalBytes > quotaBytes && !isShrinkingOverQuota) {
+    return false;
+  }
+  let reserveLimit = quotaBytes;
+  if (isShrinkingOverQuota && inlineBlobs.length > 0) {
+    const usage = await readUserUsage(env, user.id);
+    const inlineRequested = inlineBlobs.reduce((sum, blob) => sum + blob.size, 0);
+    reserveLimit = Math.max(quotaBytes, usage.total + inlineRequested);
+  }
+  return reserveBlobs(env, user.id, inlineBlobs, Date.now() + PENDING_BLOB_TTL_MS, reserveLimit);
+}
+
 async function handleCommit(
   request: Request,
   env: WorkerEnv,
@@ -724,7 +791,7 @@ async function handleCommit(
     typeof parsed.data.expectedEtag === 'string' ? parsed.data.expectedEtag.trim() : '';
 
   const existingManifest = await env.DB.prepare(
-    'SELECT schema_version, manifest_json, etag, updated_at, total_bytes, entry_count FROM sync_manifests WHERE user_id = ?',
+    'SELECT schema_version, manifest_json, etag, updated_at, last_synced_at, total_bytes, entry_count FROM sync_manifests WHERE user_id = ?',
   )
     .bind(user.id)
     .first<SyncManifestRow>();
@@ -758,15 +825,22 @@ async function handleCommit(
     existingByKey,
   );
   if (!resolved.ok) return resolved.response;
-  if (resolved.totalBytes > getQuotaBytes(env)) return quotaExceeded();
 
-  if (!(await reserveBlobs(env, user.id, inlineBlobs, Date.now() + PENDING_BLOB_TTL_MS))) {
-    return quotaExceeded();
-  }
+  const existingCommittedBytes = existingManifest?.total_bytes ?? 0;
+  const reserved = await checkAndReserveCommitQuota(
+    env,
+    user,
+    existingCommittedBytes,
+    resolved.totalBytes,
+    inlineBlobs,
+  );
+  if (!reserved) return quotaExceeded();
+
   const inlineR2Keys = inlineBlobs.map((blob) => blob.r2Key);
 
   let committed = false;
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
   const normalizedManifest: IncomingManifest = { ...manifest, updatedAt: nowIso };
   const manifestJson = JSON.stringify(normalizedManifest);
   const newEtag = await computeEtag(`${user.id}:${nowIso}:${randomToken(8)}:${manifestJson}`);
@@ -780,6 +854,7 @@ async function handleCommit(
       manifestJson,
       newEtag,
       nowIso,
+      nowMs,
       resolved.totalBytes,
       { force, hasExisting: existingManifest !== null, expectedEtag },
     );
@@ -802,6 +877,8 @@ async function handleCommit(
 
   if (!committed) return syncConflict();
 
+  await touchUserActivity(env.DB, user.id, nowMs);
+
   // Superseded blobs were retired (expires_at = 0) inside the transaction; delete them now.
   // If R2 is unavailable they stay tracked (and counted) until the next sweep succeeds.
   await sweepQuietly(env, user.id);
@@ -819,20 +896,24 @@ async function handleCommit(
   );
 }
 
-async function handleDeleteLibrary(env: WorkerEnv, user: PublicUser): Promise<Response> {
+/**
+ * Atomically detaches and deletes a user's cloud sync library from both D1 and R2.
+ * Leaves the user account intact (used by user self-delete, inactivity purge, and admin clear).
+ */
+export async function deleteUserCloudLibrary(env: WorkerEnv, userId: string): Promise<void> {
   // 1) Atomically detach the library in D1 while keeping every blob tracked for deletion.
   await env.DB.batch([
     env.DB.prepare(
       `INSERT OR REPLACE INTO sync_pending_blobs (r2_key, user_id, entry_key, size_bytes, expires_at)
        SELECT r2_key, user_id, entry_key, size_bytes, 0 FROM sync_entries WHERE user_id = ?`,
-    ).bind(user.id),
-    env.DB.prepare('UPDATE sync_pending_blobs SET expires_at = 0 WHERE user_id = ?').bind(user.id),
-    env.DB.prepare('DELETE FROM sync_entries WHERE user_id = ?').bind(user.id),
-    env.DB.prepare('DELETE FROM sync_manifests WHERE user_id = ?').bind(user.id),
+    ).bind(userId),
+    env.DB.prepare('UPDATE sync_pending_blobs SET expires_at = 0 WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM sync_entries WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM sync_manifests WHERE user_id = ?').bind(userId),
   ]);
 
   // 2) Remove every object under the user's prefix (including untracked legacy objects).
-  const prefix = `users/${user.id}/`;
+  const prefix = `users/${userId}/`;
   let cursor: string | undefined;
   do {
     const page = await env.LIBRARY_BUCKET.list({
@@ -847,8 +928,11 @@ async function handleDeleteLibrary(env: WorkerEnv, user: PublicUser): Promise<Re
   } while (cursor);
 
   // 3) Only forget the reservations once R2 deletion succeeded; otherwise the sweep retries.
-  await env.DB.prepare('DELETE FROM sync_pending_blobs WHERE user_id = ?').bind(user.id).run();
+  await env.DB.prepare('DELETE FROM sync_pending_blobs WHERE user_id = ?').bind(userId).run();
+}
 
+async function handleDeleteLibrary(env: WorkerEnv, user: PublicUser): Promise<Response> {
+  await deleteUserCloudLibrary(env, user.id);
   return jsonResponse({ ok: true });
 }
 

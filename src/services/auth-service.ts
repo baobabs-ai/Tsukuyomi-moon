@@ -4,6 +4,7 @@ export interface AuthUser {
   displayName: string;
   plan: string;
   createdAt: number;
+  isAdmin?: boolean;
 }
 
 export interface AuthProviders {

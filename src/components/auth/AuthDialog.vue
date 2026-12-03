@@ -88,7 +88,10 @@ const handleSubmit = async () => {
         });
 
     if (!result.ok) {
-      errorMessage.value = result.error || t('authUi.errors.authFailed');
+      errorMessage.value =
+        result.code === 'ACCOUNT_DISABLED'
+          ? t('authUi.errors.accountDisabled')
+          : result.error || t('authUi.errors.authFailed');
       return;
     }
     // A different account was previously used on this device: its data was wiped and the

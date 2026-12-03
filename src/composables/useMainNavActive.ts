@@ -10,10 +10,11 @@ export type MainNavTab =
   | 'ai'
   | 'mcp'
   | 'help'
-  | 'settings';
+  | 'settings'
+  | 'admin';
 
 /**
- * 主导航入口（首页 / 书库 / AI 导入 / AI 助手 / AI 模型 / 外部 Agent / 帮助 / 设置）当前激活项的共享派生状态。
+ * 主导航入口（首页 / 书库 / AI 导入 / AI 助手 / AI 模型 / 外部 Agent / 帮助 / 设置 / 管理后台）当前激活项的共享派生状态。
  *
  * 移动端底部导航与平板侧边图标导航共用此逻辑，避免激活态规则在两个位置漂移。
  */
@@ -32,6 +33,7 @@ export function useMainNavActive(): ComputedRef<MainNavTab> {
     if (path === '/mcp' || path.startsWith('/mcp/')) return 'mcp';
     if (path.startsWith('/help')) return 'help';
     if (path.startsWith('/settings')) return 'settings';
+    if (path === '/admin' || path.startsWith('/admin/')) return 'admin';
     if (path === '/books' || path.startsWith('/books/')) return 'library';
     return 'home';
   });
