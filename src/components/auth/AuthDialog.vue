@@ -306,7 +306,7 @@ const handleSignOutClick = () => {
           v-model="password"
           input-id="auth-password"
           :placeholder="t('authUi.passwordPlaceholder')"
-          :feedback="isRegisterMode"
+          :feedback="false"
           toggle-mask
           fluid
           :disabled="submitting"
