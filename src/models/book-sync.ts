@@ -8,7 +8,7 @@ export interface BookUpdateRecipe {
   engine:
     | {
         kind: 'builtin';
-        site: 'syosetu-org' | 'kakuyomu' | 'ncode' | 'novel18';
+        site: 'syosetu-org' | 'kakuyomu' | 'ncode' | 'novel18' | 'ixdzs8' | 'xs8';
         content?: ImportExtractionRules;
       }
     | {

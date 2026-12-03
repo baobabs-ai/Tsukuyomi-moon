@@ -41,7 +41,7 @@ const ctx = injectIndexPage();
           <button class="th-quick-btn" @click="ctx.importBookFromWeb">
             <i class="pi pi-globe" aria-hidden="true" />
             <div class="th-quick-title">{{ i18nT('libraryUi.importWeb') }}</div>
-            <div class="th-quick-sub">syosetu · kakuyomu</div>
+            <div class="th-quick-sub">syosetu · kakuyomu · ixdzs8 · xs8</div>
           </button>
           <button class="th-quick-btn" @click="ctx.navigateToBooks">
             <i class="pi pi-book" aria-hidden="true" />

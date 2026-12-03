@@ -20,6 +20,8 @@ describe('更新配方', () => {
     ['https://kakuyomu.jp/works/123', 'kakuyomu'],
     ['https://ncode.syosetu.com/n1234ab/', 'ncode'],
     ['https://novel18.syosetu.com/n1234ab/', 'novel18'],
+    ['https://ixdzs8.com/read/45121/', 'ixdzs8'],
+    ['https://www.xs8.cn/book/33358861104391807', 'xs8'],
   ])('为 %s 推导虚拟配方且不改写书籍', (url, site) => {
     const original = book(url);
     expect(resolveRecipe(original)).toMatchObject({
@@ -36,6 +38,11 @@ describe('更新配方', () => {
     ['https://ncode.syosetu.com/n1234ab/5/', 'https://ncode.syosetu.com/n1234ab/'],
     ['https://novel18.syosetu.com/n1234ab/12/', 'https://novel18.syosetu.com/n1234ab/'],
     ['https://syosetu.org/novel/375522/6.html', 'https://syosetu.org/novel/375522/'],
+    ['https://ixdzs8.com/read/45121/p1.html', 'https://ixdzs8.com/read/45121/'],
+    [
+      'https://www.xs8.cn/chapter/33358861104391807/89560067409501419',
+      'https://www.xs8.cn/book/33358861104391807',
+    ],
   ])('章节网址 %s 推导出的虚拟配方指向作品目录页', (url, catalog) => {
     expect(resolveRecipe(book(url)).recipe.catalogUrls).toEqual([catalog]);
   });

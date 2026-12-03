@@ -289,6 +289,8 @@ describe('Worker audit hardening', () => {
       ['/api/ncode/n1234ab/', 'https://ncode.syosetu.com/n1234ab/'],
       ['/api/novel18/n7686kd/1/', 'https://novel18.syosetu.com/n7686kd/1/'],
       ['/api/syosetu/novel/1/', 'https://syosetu.org/novel/1/'],
+      ['/api/ixdzs8/read/45121/', 'https://ixdzs8.com/read/45121/'],
+      ['/api/xs8/book/33358861104391807', 'https://www.xs8.cn/book/33358861104391807'],
     ] as const;
 
     it.each(targets)('wraps %s HTML in an inert JSON envelope', async (path, upstream) => {
@@ -310,6 +312,58 @@ describe('Worker audit hardening', () => {
       const body = (await res.json()) as { contents: string; url: string };
       expect(body.contents).toContain('本文');
       expect(body.url).toBe(upstream);
+    });
+
+    it('translates GET /api/ixdzs8/novel/clist?bid=<digits> into POST /novel/html and rejects invalid requests', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response('<li><a href="/read/45121/p1.html">第一节</a></li>', {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        }),
+      );
+
+      const ok = await handleWorkerRequest(apiRequest('/api/ixdzs8/novel/clist?bid=45121'), env);
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('content-type')).toBe('application/json; charset=utf-8');
+      expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://ixdzs8.com/novel/html');
+      const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+      expect(init?.method).toBe('POST');
+      expect(init?.body).toBe('bid=45121');
+      const payload = (await ok.json()) as { contents: string; url: string };
+      expect(payload.contents).toContain('/read/45121/p1.html');
+
+      const badBid = await handleWorkerRequest(
+        apiRequest('/api/ixdzs8/novel/clist?bid=45121;drop'),
+        env,
+      );
+      expect(badBid.status).toBe(400);
+      expect(((await badBid.json()) as { code: string }).code).toBe('INVALID_BOOK_ID');
+
+      const badMethod = await handleWorkerRequest(
+        apiRequest('/api/ixdzs8/novel/clist?bid=45121', { method: 'POST' }),
+        env,
+      );
+      expect(badMethod.status).toBe(405);
+    });
+
+    it('sniffs <meta charset="gbk"> when upstream Content-Type omits charset', async () => {
+      // "末世" in GBK is 0xC4 0xA9 0xCA 0xC0
+      const prefix = new TextEncoder().encode('<html><head><meta charset="gbk"></head><body>');
+      const gbkWord = new Uint8Array([0xc4, 0xa9, 0xca, 0xc0]);
+      const suffix = new TextEncoder().encode('</body></html>');
+      const bytes = new Uint8Array(prefix.length + gbkWord.length + suffix.length);
+      bytes.set(prefix, 0);
+      bytes.set(gbkWord, prefix.length);
+      bytes.set(suffix, prefix.length + gbkWord.length);
+
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(bytes, { status: 200, headers: { 'content-type': 'text/html' } }),
+      );
+
+      const res = await handleWorkerRequest(apiRequest('/api/xs8/book/123'), env);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { contents: string };
+      expect(body.contents).toContain('末世');
     });
 
     it('rejects oversized upstream pages and scheme-relative escapes', async () => {

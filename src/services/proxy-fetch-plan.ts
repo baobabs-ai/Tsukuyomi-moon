@@ -13,6 +13,10 @@ const INTERNAL_PROXY_HOSTS: Record<string, string> = {
   'ncode.syosetu.com': '/api/ncode',
   'novel18.syosetu.com': '/api/novel18',
   'syosetu.org': '/api/syosetu',
+  'ixdzs8.com': '/api/ixdzs8',
+  'www.ixdzs8.com': '/api/ixdzs8',
+  'www.xs8.cn': '/api/xs8',
+  'xs8.cn': '/api/xs8',
   'p.sda1.dev': '/api/sda1',
 };
 

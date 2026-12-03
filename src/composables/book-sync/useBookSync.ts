@@ -174,6 +174,8 @@ const SITE_LABELS: Record<string, string> = {
   kakuyomu: 'カクヨム',
   ncode: '小説家になろう',
   novel18: 'ノクターン',
+  ixdzs8: '爱下电子书 (ixdzs8)',
+  xs8: '言情小说吧 (xs8.cn)',
 };
 
 function createBookSyncContext(

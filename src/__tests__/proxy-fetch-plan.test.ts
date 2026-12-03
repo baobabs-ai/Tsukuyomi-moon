@@ -127,6 +127,19 @@ describe('resolveFetchPlan', () => {
   it('/api/ 相对路径原样使用', () => {
     expect(resolveFetchPlan(input({ url: '/api/kakuyomu/x' })).attempts).toEqual(['/api/kakuyomu/x']);
   });
+
+  it('中文站 ixdzs8.com 与 xs8.cn 走内置 /api/ 代理路径', () => {
+    expect(
+      resolveFetchPlan(
+        input({ proxyEnabled: false, url: 'https://ixdzs8.com/novel/clist?bid=45121' }),
+      ).attempts,
+    ).toEqual(['/api/ixdzs8/novel/clist?bid=45121']);
+    expect(
+      resolveFetchPlan(
+        input({ proxyEnabled: false, url: 'https://www.xs8.cn/book/33358861104391807' }),
+      ).attempts,
+    ).toEqual(['/api/xs8/book/33358861104391807']);
+  });
 });
 
 function axiosStatusError(status: number): AxiosError {

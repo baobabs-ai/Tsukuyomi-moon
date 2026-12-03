@@ -12,6 +12,12 @@ export default {
       kakuyomuApolloMissing: 'Could not find Apollo State data',
       kakuyomuIdMissing: 'Could not find the novel ID',
       kakuyomuWorkMissing: 'Could not find the work data',
+      xs8ExternalRedirect:
+        'This xs8.cn directory page redirects its chapters to Qidian (which requires an account/paywall). Paste a native xs8.cn/book/… URL, use ixdzs8.com, or import an EPUB/TXT file instead.',
+      vipChapter:
+        'This chapter is behind a VIP paywall and cannot be imported automatically.',
+      vipOnlyBook:
+        'All chapters in this book are VIP-only; no free public chapters were found to import.',
     },
     fetch: {
       electronApiMissing: 'The Electron API did not load correctly; check the preload script',
@@ -212,7 +218,7 @@ export default {
       urlLabel: 'Novel contents URL',
       check: 'Check',
       urlHint:
-        'Built-in sites such as 小説家になろう, カクヨム and ハーメルン are supported; other sites can be handed to the AI importer.',
+        'Built-in sites include 小説家になろう, カクヨム, ハーメルン, ixdzs8.com, and xs8.cn; other sites can be handed to the AI importer.',
       driftWarning:
         'More than half of the compared chapters show revisions; the site may have changed or the recipe may be outdated. Review a few diffs before applying; revised chapters are not selected automatically.',
       comparing: 'Comparing chapter bodies',

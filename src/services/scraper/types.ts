@@ -70,7 +70,7 @@ export interface FetchNovelResult {
 /**
  * 支持的爬虫服务类型
  */
-export type ScraperType = 'syosetu' | 'kakuyomu' | 'ncode' | 'unknown';
+export type ScraperType = 'syosetu' | 'kakuyomu' | 'ncode' | 'ixdzs8' | 'xs8' | 'unknown';
 
 /**
  * 章节信息接口（用于从不同网站解析的章节数据）

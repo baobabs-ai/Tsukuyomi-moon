@@ -12,6 +12,10 @@ export default {
       kakuyomuApolloMissing: '找不到 Apollo State 資料',
       kakuyomuIdMissing: '找不到小說 ID',
       kakuyomuWorkMissing: '找不到作品資料',
+      xs8ExternalRedirect:
+        '該言情小說吧頁面（/bqx/）僅為目錄跳轉頁，正文託管於起點中文網（需登入或訂閱）。請改用站內原生連結（xs8.cn/book/…）、ixdzs8.com，或直接匯入 EPUB/TXT 檔案。',
+      vipChapter: '該章節為 VIP 付費章節，無法自動擷取匯入。',
+      vipOnlyBook: '本書所有章節均為 VIP 付費章節，找不到可匯入的公開免費章節。',
     },
     fetch: {
       electronApiMissing: 'Electron API 未正確載入，請檢查 preload 指令碼',
@@ -195,7 +199,8 @@ export default {
       unskipAria: '取消略過{title}',
       urlLabel: '小說目錄網址',
       check: '檢查',
-      urlHint: '支援小説家になろう、カクヨム、ハーメルン等內建站點；其他網站可交給 AI 匯入器處理。',
+      urlHint:
+        '支援小説家になろう、カクヨム、ハーメルン、ixdzs8.com、xs8.cn 等內建站點；其他網站可交給 AI 匯入器處理。',
       driftWarning:
         '已比對的章節中超過半數顯示有修訂，可能是站點改版或配方過期。請先查看幾章差異再決定是否套用；有修訂的章節不會被自動勾選。',
       comparing: '正在逐章比對正文',
