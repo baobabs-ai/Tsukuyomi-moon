@@ -19,7 +19,7 @@ const onTopicClick = (topic: { doc: HelpDocument | undefined }) => {
   <div class="mobile-help-landing">
     <section class="mhl-hero">
       <img :src="ctx.logoPath" :alt="APP_NAME.full" class="mhl-hero-logo" />
-      <div class="mhl-hero-brand">TSUKUYOMI 月詠</div>
+      <div class="mhl-hero-brand">{{ APP_NAME.fullEn }}</div>
       <div class="mhl-hero-tagline">{{ t('helpUi.heroFirst') }}</div>
       <div class="mhl-hero-tagline mhl-hero-tagline--accent">{{ t('helpUi.heroSecond') }}</div>
       <p class="mhl-hero-desc">

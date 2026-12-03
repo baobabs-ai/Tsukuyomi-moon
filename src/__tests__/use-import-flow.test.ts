@@ -81,7 +81,7 @@ describe('useImportFlow', () => {
     ctx.section.value = 'sources';
     await nextTick();
     expect(flow.action.value?.kind).toBe('continue');
-    expect(flow.actionLabel.value).toBe('Let Tsukuyomi organize');
+    expect(flow.actionLabel.value).toBe('Let Salted Fish organize');
     await flow.runAction();
     expect(send).toHaveBeenCalledWith('');
     expect(ctx.section.value).toBe('draft');

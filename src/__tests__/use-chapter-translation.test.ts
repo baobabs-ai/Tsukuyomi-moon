@@ -337,7 +337,7 @@ describe('useChapterTranslation', () => {
     expect(polishingParagraphIds.value.size).toBe(0);
   });
 
-  it('应该创建翻译按钮菜单项', () => {
+  it('应该创建翻译按钮菜单项', async () => {
     const paragraph1 = createTestParagraph('para-1', '段落1', true);
     const chapter = createTestChapter('chapter-1', [paragraph1]);
     const novel = createTestNovel([chapter]);
@@ -358,8 +358,18 @@ describe('useChapterTranslation', () => {
       saveState,
     );
 
-    // 应该总是包含"重新翻译"菜单项
+    // 应该总是包含"重新翻译"菜单项与翻译模式快速切换项
     expect(translationButtonMenuItems.value.length).toBeGreaterThan(0);
     expect(translationButtonMenuItems.value[0]?.label).toBe('重新翻译');
+
+    const settingsStore = useSettingsStore();
+    const modeItem = translationButtonMenuItems.value.at(-1);
+    expect(modeItem?.label).toBe('模式：快速直译 · 切换深度');
+    modeItem?.command?.({ originalEvent: new Event('click'), item: modeItem });
+    for (let i = 0; i < 20 && settingsStore.translationWorkflowMode !== 'deep'; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(settingsStore.translationWorkflowMode).toBe('deep');
+    expect(translationButtonMenuItems.value.at(-1)?.label).toBe('模式：深度模式 · 切换快速');
   });
 });

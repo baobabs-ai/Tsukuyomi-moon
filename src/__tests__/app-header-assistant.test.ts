@@ -48,21 +48,21 @@ async function mount(path: string) {
   app = createApp(AppHeader);
   app.use(router).use(createAppI18n('zh-CN')).use(PrimeVue).mount(host);
   await nextTick();
-  const button = host.querySelector<HTMLButtonElement>('button[aria-label="月詠 AI 助手"]')!;
+  const button = host.querySelector<HTMLButtonElement>('button[aria-label="咸鱼 AI 助手"]')!;
   return { ui: useUiStore(), host, button };
 }
 
-describe('桌面 header 的月詠按钮', () => {
+describe('桌面 header 的咸鱼助手按钮', () => {
   it('位于分隔线之后、通知之前，点击开关助手面板并显示激活态', async () => {
     const { ui, host, button } = await mount('/books');
     expect(button).not.toBeNull();
-    // 任务 · 同步 | 月詠 · 通知
+    // 任务 · 同步 | 咸鱼助手 · 通知
     expect(button.previousElementSibling?.classList.contains('dsk-sep')).toBe(true);
     const actions = [...host.querySelectorAll('.dsk-actions > button')];
     const index = actions.indexOf(button);
     expect(actions[index - 1]?.getAttribute('aria-label')).toBe('同步状态');
     expect(actions[index + 1]?.getAttribute('aria-label')).toBe('消息历史');
-    expect(button.textContent).toContain('月詠');
+    expect(button.textContent).toContain('咸鱼助手');
     expect(button.getAttribute('aria-pressed')).toBe('false');
 
     button.click();

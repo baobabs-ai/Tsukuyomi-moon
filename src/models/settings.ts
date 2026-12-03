@@ -107,12 +107,25 @@ export const DEFAULT_AGENT_MCP_SETTINGS: AgentMcpSettings = {
   notifyOnWrite: true,
 };
 
+const TRANSLATION_WORKFLOW_MODES = ['fast', 'deep'] as const;
+export type TranslationWorkflowMode = (typeof TRANSLATION_WORKFLOW_MODES)[number];
+
+export function isTranslationWorkflowMode(value: unknown): value is TranslationWorkflowMode {
+  return value === 'fast' || value === 'deep';
+}
+
 /**
  * 应用设置接口
  */
 export interface AppSettings {
   /** 用户明确选择的界面语言；缺失时按本机系统语言匹配，不伪造同步偏好。 */
   uiLocale?: AppLocale;
+  /**
+   * 翻译工作流模式：
+   * - 'fast'（默认）：直接翻译，跳过多轮规划与复核状态机，自动沿用已有术语/角色/记忆（只读）
+   * - 'deep'：深度智能体模式，规划 → 翻译 → 复核并自动维护术语/角色/记忆
+   */
+  translationWorkflowMode?: TranslationWorkflowMode;
   /**
    * 最后编辑时间
    */

@@ -41,21 +41,50 @@ const settingsTabBindings = computed(() =>
     <!-- 横向滚动分段 tab 栏 -->
     <div class="tsm-settings-tabs" role="tablist">
       <button
-        v-for="t in ctx.tabs.value"
-        :key="t.value"
+        v-for="tab in ctx.coreTabs.value"
+        :key="tab.value"
         type="button"
         class="stab"
-        :class="{ active: ctx.activeTab.value === t.value }"
+        :class="{ active: ctx.activeTab.value === tab.value }"
         role="tab"
-        :aria-selected="ctx.activeTab.value === t.value"
-        @click="ctx.handleTabChange(t.value)"
+        :aria-selected="ctx.activeTab.value === tab.value"
+        @click="ctx.handleTabChange(tab.value)"
       >
-        {{ t.label }}
+        {{ tab.label }}
       </button>
+
+      <button
+        v-if="ctx.advancedTabs.value.length > 0"
+        type="button"
+        class="stab stab-advanced-toggle"
+        :aria-expanded="ctx.showAdvanced.value"
+        @click="ctx.toggleAdvanced"
+      >
+        {{ t('settingsUi.page.advanced') }}
+        <i
+          class="pi"
+          :class="ctx.showAdvanced.value ? 'pi-chevron-left' : 'pi-chevron-right'"
+          aria-hidden="true"
+        />
+      </button>
+
+      <template v-if="ctx.showAdvanced.value">
+        <button
+          v-for="tab in ctx.advancedTabs.value"
+          :key="tab.value"
+          type="button"
+          class="stab"
+          :class="{ active: ctx.activeTab.value === tab.value }"
+          role="tab"
+          :aria-selected="ctx.activeTab.value === tab.value"
+          @click="ctx.handleTabChange(tab.value)"
+        >
+          {{ tab.label }}
+        </button>
+      </template>
     </div>
 
-    <!-- 内容区（一次只渲染激活 tab）。顺序对应 public/help/zh-CN/settings-guide.md：
-         AI 模型 → (代理) → API Keys → 同步 → 本地嵌入 → 爬虫 → 导入/导出 -->
+    <!-- 内容区（一次只渲染激活 tab） -->
     <div class="tsm-settings-scroll">
       <component :is="settingsTabComponent" v-bind="settingsTabBindings" />
     </div>
@@ -164,6 +193,17 @@ const settingsTabBindings = computed(() =>
   height: 2px;
   background: var(--tsukuyomi-300); /* token: tsukuyomi-300 */
   border-radius: 2px 2px 0 0;
+}
+
+.tsm-settings-tabs .stab-advanced-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.78;
+}
+
+.tsm-settings-tabs .stab-advanced-toggle .pi {
+  font-size: 10px;
 }
 
 /* 滚动内容 */

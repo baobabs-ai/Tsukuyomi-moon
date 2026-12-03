@@ -39,15 +39,22 @@ import AboutSection from 'src/components/settings/AboutSection.vue';
  * that init runs on mount (page navigation) instead of on dialog open.
  */
 
+export type SettingsTabGroup = 'core' | 'advanced';
+
 export interface SettingsTab {
   value: string;
   label: string;
+  group: SettingsTabGroup;
 }
 
 export interface SettingsPageContext {
   isElectron: Ref<boolean>;
   activeTab: Ref<string>;
   tabs: Ref<SettingsTab[]>;
+  coreTabs: Ref<SettingsTab[]>;
+  advancedTabs: Ref<SettingsTab[]>;
+  showAdvanced: Ref<boolean>;
+  toggleAdvanced: () => void;
   handleTabChange: (value: string | number) => void;
   goBack: () => void;
 }
@@ -75,32 +82,51 @@ interface SettingsTabDef {
   /** 持久化到 lastOpenedSettingsTab 的稳定序号（沿用旧 SettingsDialog 语义，新增标签取新值） */
   savedIndex: number;
   component: Component;
+  group: SettingsTabGroup;
   /** 仅 Web 显示（Electron 直连，无 CORS 代理） */
   webOnly?: boolean;
 }
 
-// 标签顺序与 public/help/zh-CN/settings-guide.md 一致。savedIndex 历史值：
-//   0=AI 模型 1=代理设置 2=同步 3=爬虫 4=导入/导出 6=API Keys 7=本地嵌入 8=关于 9=网站映射
+// 标签分为核心（Core）与可折叠高级（Advanced）两组，同时保留所有历史 savedIndex：
+//   0=AI 模型 1=代理设置 2=云端同步与存储 3=爬虫 4=导入/导出 6=API Keys 7=本地嵌入 8=关于 9=网站映射
 //   10=通用设置（GENERAL_SETTINGS_TAB，首次进入时的默认分区）
 const SETTINGS_TAB_DEFS: readonly SettingsTabDef[] = [
   {
     label: 'settings.tabs.general',
     savedIndex: GENERAL_SETTINGS_TAB,
     component: GeneralSettingsTab,
+    group: 'core',
   },
-  { label: 'settings.tabs.models', savedIndex: 0, component: AIModelSettingsTab },
-  { label: 'settings.tabs.proxies', savedIndex: 1, component: ProxySettingsTab, webOnly: true },
-  { label: 'settings.tabs.sites', savedIndex: 9, component: SiteMappingSettingsTab },
-  { label: 'settings.tabs.apiKeys', savedIndex: 6, component: ApiKeysSettingsTab },
-  { label: 'settings.tabs.sync', savedIndex: 2, component: SyncSettingsTab },
+  { label: 'settings.tabs.models', savedIndex: 0, component: AIModelSettingsTab, group: 'core' },
+  { label: 'settings.tabs.sync', savedIndex: 2, component: SyncSettingsTab, group: 'core' },
+  {
+    label: 'settings.tabs.importExport',
+    savedIndex: 4,
+    component: ImportExportTab,
+    group: 'core',
+  },
+  { label: 'settings.tabs.about', savedIndex: 8, component: AboutSection, group: 'core' },
+  { label: 'settings.tabs.apiKeys', savedIndex: 6, component: ApiKeysSettingsTab, group: 'advanced' },
   {
     label: 'settings.tabs.embedding',
     savedIndex: EMBEDDING_SETTINGS_TAB,
     component: EmbeddingSettingsTab,
+    group: 'advanced',
   },
-  { label: 'settings.tabs.scraper', savedIndex: 3, component: ScraperSettingsTab },
-  { label: 'settings.tabs.importExport', savedIndex: 4, component: ImportExportTab },
-  { label: 'settings.tabs.about', savedIndex: 8, component: AboutSection },
+  { label: 'settings.tabs.scraper', savedIndex: 3, component: ScraperSettingsTab, group: 'advanced' },
+  {
+    label: 'settings.tabs.sites',
+    savedIndex: 9,
+    component: SiteMappingSettingsTab,
+    group: 'advanced',
+  },
+  {
+    label: 'settings.tabs.proxies',
+    savedIndex: 1,
+    component: ProxySettingsTab,
+    group: 'advanced',
+    webOnly: true,
+  },
 ];
 
 /** Electron 上不存在的标签（旧代理设置）回退到 API Keys */
@@ -110,7 +136,6 @@ function platformTabDefs(isElectron: boolean): SettingsTabDef[] {
   return SETTINGS_TAB_DEFS.filter((def) => !(isElectron && def.webOnly));
 }
 
-/** 当前平台的标签列表；value 为位置序号字符串 */
 /** `/settings?tab=<name>` 可直接打开的分区 */
 const QUERY_TAB_SAVED_INDEX: Readonly<Record<string, number>> = {
   embedding: EMBEDDING_SETTINGS_TAB,
@@ -121,6 +146,7 @@ export function settingsTabsFor(isElectron: boolean, locale: AppLocale = 'zh-CN'
   return platformTabDefs(isElectron).map((def, index) => ({
     value: String(index),
     label: translateText(locale, def.label),
+    group: def.group,
   }));
 }
 
@@ -150,10 +176,28 @@ function createSettingsPageContext(): SettingsPageContext {
 
   // 当前选中的标签页值（字符串）
   const activeTab = ref('0');
+  const showAdvanced = ref(false);
 
   const tabs = computed<SettingsTab[]>(() =>
     settingsTabsFor(isElectron.value, resolveAppLocale(locale.value, [])),
   );
+  const coreTabs = computed<SettingsTab[]>(() =>
+    tabs.value.filter((tab) => tab.group === 'core'),
+  );
+  const advancedTabs = computed<SettingsTab[]>(() =>
+    tabs.value.filter((tab) => tab.group === 'advanced'),
+  );
+
+  const ensureAdvancedVisibleForTab = (tabValue: string) => {
+    const match = tabs.value.find((tab) => tab.value === tabValue);
+    if (match?.group === 'advanced') {
+      showAdvanced.value = true;
+    }
+  };
+
+  const toggleAdvanced = () => {
+    showAdvanced.value = !showAdvanced.value;
+  };
 
   // 确保 store 已加载
   const ensureStoreLoaded = async () => {
@@ -176,13 +220,16 @@ function createSettingsPageContext(): SettingsPageContext {
       handleTabChange(requested);
       return;
     }
-    activeTab.value = savedIndexToTabValue(isElectron.value, settingsStore.lastOpenedSettingsTab);
+    const restored = savedIndexToTabValue(isElectron.value, settingsStore.lastOpenedSettingsTab);
+    activeTab.value = restored;
+    ensureAdvancedVisibleForTab(restored);
   };
 
   // 处理标签页切换
   const handleTabChange = (value: string | number) => {
     const stringValue = String(value);
     activeTab.value = stringValue;
+    ensureAdvancedVisibleForTab(stringValue);
     if (tabs.value.some((tab) => tab.value === stringValue)) {
       void settingsStore.setLastOpenedSettingsTab(
         tabValueToSavedIndex(isElectron.value, stringValue),
@@ -219,6 +266,10 @@ function createSettingsPageContext(): SettingsPageContext {
     isElectron,
     activeTab,
     tabs,
+    coreTabs,
+    advancedTabs,
+    showAdvanced,
+    toggleAdvanced,
     handleTabChange,
     goBack,
   };

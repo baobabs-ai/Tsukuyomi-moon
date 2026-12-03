@@ -5,25 +5,24 @@
 
 /**
  * 应用名称常量
- * Tsukuyomi（月詠）是日本神话中的月神
  */
 export const APP_NAME = {
-  /** 英文名称 */
-  en: 'Tsukuyomi',
-  /** 中文名称（月詠） */
-  zh: '月詠',
+  /** 英文短名称 */
+  en: 'Salted Fish',
+  /** 中文名称 */
+  zh: '咸鱼翻译',
   /** 完整英文名称 */
-  fullEn: 'Tsukuyomi - Moonlit Translator',
+  fullEn: 'Salted Fish Translator',
   /** 完整中文名称 */
-  fullZh: '月詠 - 月夜翻译器',
-  /** 完整名称（中英文） */
-  full: 'Tsukuyomi（月詠） - Moonlit Translator',
+  fullZh: '咸鱼翻译器',
+  /** 完整名称 */
+  full: 'Salted Fish Translator',
   /** 显示名称（用于 UI） */
-  display: 'Tsukuyomi（月詠）',
+  display: 'Salted Fish Translator',
   /** 描述 */
   description: {
-    en: 'Moonlit Translator',
-    zh: '月夜翻译器',
+    en: 'AI Novel Translator',
+    zh: 'AI 小说翻译器',
   },
 } as const;
 
@@ -33,8 +32,8 @@ export const APP_NAME = {
 const APP_INFO = {
   name: APP_NAME,
   description: {
-    en: 'Moonlit Translator',
-    zh: '月夜翻译器',
+    en: 'AI Novel Translator',
+    zh: 'AI 小说翻译器',
   },
 } as const;
 

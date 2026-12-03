@@ -31,6 +31,13 @@ const settingsMetrics = computed(() => [
 ]);
 
 const panelFor = (value: string) => getSettingsPanelComponent(ctx.isElectron.value, value);
+
+const navGroups = computed(() => [
+  { id: 'core', tabs: ctx.coreTabs.value, isAdvanced: false },
+  ...(ctx.showAdvanced.value
+    ? [{ id: 'advanced', tabs: ctx.advancedTabs.value, isAdvanced: true }]
+    : []),
+]);
 </script>
 
 <template>
@@ -46,17 +53,37 @@ const panelFor = (value: string) => getSettingsPanelComponent(ctx.isElectron.val
 
     <DesktopWorkbenchSurface class="settings-workbench" tone="muted" :padded="false">
       <aside class="settings-nav">
-        <button
-          v-for="tab in ctx.tabs.value"
-          :key="tab.value"
-          type="button"
-          class="settings-nav-item"
-          :class="{ 'settings-nav-item--active': ctx.activeTab.value === tab.value }"
-          @click="ctx.handleTabChange(tab.value)"
-        >
-          <span class="settings-nav-item-eyebrow">{{ Number(tab.value) + 1 }}</span>
-          <span class="settings-nav-item-label">{{ tab.label }}</span>
-        </button>
+        <template v-for="group in navGroups" :key="group.id">
+          <button
+            v-for="tab in group.tabs"
+            :key="tab.value"
+            type="button"
+            class="settings-nav-item"
+            :class="{
+              'settings-nav-item--advanced': group.isAdvanced,
+              'settings-nav-item--active': ctx.activeTab.value === tab.value,
+            }"
+            @click="ctx.handleTabChange(tab.value)"
+          >
+            <span class="settings-nav-item-eyebrow">{{ Number(tab.value) + 1 }}</span>
+            <span class="settings-nav-item-label">{{ tab.label }}</span>
+          </button>
+
+          <button
+            v-if="group.id === 'core' && ctx.advancedTabs.value.length > 0"
+            type="button"
+            class="settings-nav-advanced-toggle"
+            :aria-expanded="ctx.showAdvanced.value"
+            @click="ctx.toggleAdvanced"
+          >
+            <span>{{ t('settingsUi.page.advanced') }}</span>
+            <i
+              class="pi"
+              :class="ctx.showAdvanced.value ? 'pi-chevron-up' : 'pi-chevron-down'"
+              aria-hidden="true"
+            />
+          </button>
+        </template>
       </aside>
 
       <div class="settings-panel-area">
@@ -124,6 +151,36 @@ const panelFor = (value: string) => getSettingsPanelComponent(ctx.isElectron.val
   border-color: var(--tsukuyomi-200-opacity-30); /* token: tsukuyomi-200 @ 30% */
   background: var(--tsukuyomi-200-opacity-8); /* token: tsukuyomi-200 @ 8% */
   color: var(--moon-50-opacity-96); /* token: moon-50 @ 96% */
+}
+
+.settings-nav-advanced-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 0.35rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 12px;
+  border: 1px dashed var(--white-opacity-10, rgba(255, 255, 255, 0.1));
+  background: transparent;
+  color: var(--moon-50-opacity-55);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    color 160ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 160ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.settings-nav-advanced-toggle:hover {
+  color: var(--moon-50-opacity-85);
+  border-color: var(--tsukuyomi-200-opacity-20);
+}
+
+.settings-nav-item--advanced {
+  padding: 0.78rem 0.95rem;
 }
 
 .settings-nav-item-eyebrow {

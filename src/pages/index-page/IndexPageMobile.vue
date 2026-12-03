@@ -28,7 +28,7 @@ const greetingSub = computed(() =>
     <div class="mh-brandbar">
       <img :src="ctx.logoPath" :alt="APP_NAME.full" class="mh-brandbar-logo" />
       <div class="mh-brandbar-text">
-        <div class="mh-eyebrow">{{ APP_NAME.en }} {{ APP_NAME.zh }}</div>
+        <div class="mh-eyebrow">{{ APP_NAME.en }}</div>
         <div class="mh-wordmark">{{ APP_NAME.description.en }}</div>
       </div>
     </div>

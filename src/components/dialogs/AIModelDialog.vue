@@ -21,6 +21,7 @@ import { AI_MODEL_FORM_KEY } from './ai-model-form-types';
 import { AIServiceFactory } from 'src/services/ai';
 import { useModelConfiguration } from 'src/composables/ai-page/useModelConfiguration';
 import { modelRejectsTemperature } from 'src/services/ai/core/temperature-support';
+import { isGeminiFlashModel } from 'src/services/ai/core/model-config';
 const { t } = useI18n();
 
 const props = withDefaults(
@@ -359,13 +360,25 @@ watch(
   { flush: 'sync' },
 );
 
-// 模型标识切换到拒绝温度的模型（Claude 4.7+ 等）时自动关闭发送温度；打开已保存模型时不改动
+const isGeminiFlashSelected = computed(() =>
+  isGeminiFlashModel(formData.value.provider, formData.value.model ?? ''),
+);
+
+// 模型标识切换到拒绝温度的模型（Claude 4.7+ 等）时自动关闭发送温度；
+// 切换到 Gemini Flash 且仍为默认思考等级时自动改为 low，避免默认深度思考拖慢翻译。
 watch(
   () => formData.value.model,
   (newModel, oldModel) => {
     if (initializingForm) return;
     if (modelRejectsTemperature(newModel ?? '') && !modelRejectsTemperature(oldModel ?? '')) {
       formData.value.temperatureEnabled = false;
+    }
+    if (
+      isGeminiFlashModel(formData.value.provider, newModel ?? '') &&
+      !isGeminiFlashModel(formData.value.provider, oldModel ?? '') &&
+      (!formData.value.thinkingLevel || formData.value.thinkingLevel === 'provider-default')
+    ) {
+      formData.value.thinkingLevel = 'low';
     }
   },
   { flush: 'sync' },
@@ -534,6 +547,9 @@ watch(
           class="w-full"
         />
         <small class="block text-xs text-moon/60">{{ t('aiUi.thinkingHint') }}</small>
+        <small v-if="isGeminiFlashSelected" class="block text-xs text-amber-300/80">{{
+          t('aiUi.geminiFlashThinkingHint')
+        }}</small>
       </div>
       <div class="space-y-2">
         <Button

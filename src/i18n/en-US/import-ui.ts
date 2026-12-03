@@ -53,36 +53,36 @@ export default {
         'Content excluded during extraction ({count} item) | Content excluded during extraction ({count} items)',
     },
     chat: {
-      readyPlaceholder: 'Tell Tsukuyomi how to organize these sources…',
+      readyPlaceholder: 'Tell Salted Fish how to organize these sources…',
       noTask: 'Select or create an import task first',
       answerFirst: 'Answer the question above first',
       compacting: 'Compacting the conversation context…',
       otherRunning: 'Another import task is running',
-      empty: 'Select or create an import task in the workbench, then chat with Tsukuyomi.',
+      empty: 'Select or create an import task in the workbench, then chat with Salted Fish.',
       closeError: 'Dismiss error',
-      input: 'Message to Tsukuyomi',
+      input: 'Message to Salted Fish',
       noTaskSelected: 'No import task selected',
       continueCalls: 'Resume',
       continue: 'Continue organizing',
-      title: 'Tsukuyomi · AI import',
+      title: 'Salted Fish · AI import',
       compactingTitle: 'Compacting the conversation context',
       compactTitle: 'Compact the conversation context: summarize earlier messages',
       compact: 'Compact conversation context',
       pause: 'Pause import',
-      region: 'Tsukuyomi AI import assistant',
+      region: 'Salted Fish AI import assistant',
       previewQuestion: 'Waiting for your answer',
       previewError: 'Something went wrong',
       previewCompacting: 'Compacting context',
       previewRunning: 'Organizing',
-      previewHint: 'Tap to chat with Tsukuyomi',
-      open: 'Open the Tsukuyomi chat',
+      previewHint: 'Tap to chat with Salted Fish',
+      open: 'Open the Salted Fish chat',
       close: 'Close the chat',
     },
     draftChapter: {
       include: 'Import {title}',
       titleInput: 'Chapter title: {title}',
       excluded: 'Skipped',
-      inferredTitle: 'Title inferred by Tsukuyomi',
+      inferredTitle: 'Title inferred by Salted Fish',
       moveUp: 'Move chapter up',
       moveDown: 'Move chapter down',
       moveToVolumeLabel: 'Move {title} to another volume',
@@ -97,7 +97,7 @@ export default {
       newVolumeTitle: 'New volume {number}',
       region: 'Import draft',
       needsChoice:
-        'Multiple works or a change in source ownership were detected. Choose the novel for this import in the Tsukuyomi chat before editing volumes and chapters.',
+        'Multiple works or a change in source ownership were detected. Choose the novel for this import in the Salted Fish chat before editing volumes and chapters.',
       basics: 'Basic info',
       structure: 'Volumes and chapters',
       structureCount: '{volumes} vol. · {chapters} ch.',
@@ -111,9 +111,9 @@ export default {
       missing: 'Missing {count}',
       failed: 'Extraction failed {count}',
       empty:
-        'The draft has no volumes or chapters yet. Add sources and let Tsukuyomi inspect and organize them, or describe the volume layout you want in the chat.',
+        'The draft has no volumes or chapters yet. Add sources and let Salted Fish inspect and organize them, or describe the volume layout you want in the chat.',
       orphans:
-        '{count} chapter does not belong to any volume yet. Ask Tsukuyomi to organize it, or create a volume and move it there. | {count} chapters do not belong to any volume yet. Ask Tsukuyomi to organize them, or create a volume and move them there.',
+        '{count} chapter does not belong to any volume yet. Ask Salted Fish to organize it, or create a volume and move it there. | {count} chapters do not belong to any volume yet. Ask Salted Fish to organize them, or create a volume and move them there.',
     },
     common: {
       updateBook: 'Update “{title}”',
@@ -126,7 +126,7 @@ export default {
       newBook: 'New novel',
       tagsPlaceholder: 'Type a tag and press Enter',
       target: 'Import into',
-      suggestion: 'Tsukuyomi suggests: {target}',
+      suggestion: 'Salted Fish suggests: {target}',
       adoptSuggestion: 'Use suggestion',
     },
     draftVolume: {
@@ -134,7 +134,7 @@ export default {
       collapse: 'Collapse volume {title}',
       index: 'Vol. {number}',
       titleInput: 'Volume title: {title}',
-      inferredStructure: 'Volume structure inferred by Tsukuyomi',
+      inferredStructure: 'Volume structure inferred by Salted Fish',
       chapters: '{count} chapter | {count} chapters',
       moveUp: 'Move volume up',
       moveDown: 'Move volume down',
@@ -159,7 +159,7 @@ export default {
     },
     candidates: {
       title: 'Metadata candidates',
-      hint: 'Information found by Tsukuyomi is only a candidate; it enters the draft once you adopt it.',
+      hint: 'Information found by Salted Fish is only a candidate; it enters the draft once you adopt it.',
       conflict: 'Conflict',
       adopted: 'Adopted',
       adopt: 'Adopt',
@@ -168,7 +168,7 @@ export default {
     question: {
       confirmChoice: 'Confirm choice',
       chooseNovel: 'Choose the novel to import',
-      waiting: 'Tsukuyomi is waiting for your answer',
+      waiting: 'Salted Fish is waiting for your answer',
       region: 'Pending question',
       submit: 'Submit answer',
     },
@@ -267,9 +267,9 @@ export default {
       organizeMeta: '{count} chapters',
       importReady: 'Ready',
       importDone: 'Imported',
-      start: 'Let Tsukuyomi organize',
+      start: 'Let Salted Fish organize',
       pause: 'Pause',
-      needSources: 'Add at least one source so Tsukuyomi can start',
+      needSources: 'Add at least one source so Salted Fish can start',
     },
     runBar: {
       knownProgress: 'Catalog: {total} ch. · {ready} ch. ready',
@@ -283,7 +283,7 @@ export default {
       storageIssue:
         '{message} Until this is resolved, the latest progress may be lost if you close the page.',
       awaitingAnswer:
-        'Tsukuyomi is waiting for your answer (see the chat) and will continue after you reply.',
+        'Salted Fish is waiting for your answer (see the chat) and will continue after you reply.',
       otherRunning:
         'Another import task is running. Only one task can run at a time; pause it first.',
       noModel:
@@ -297,7 +297,7 @@ export default {
       drop: 'Drop TXT, Markdown, HTML or EPUB files here, or',
       chooseFiles: 'Choose files',
       chooseFolder: 'Choose folder',
-      hint: 'Adding a source only registers what may be accessed; Tsukuyomi reads the content after inspecting it. For sites that require sign-in or verification, provide files instead.',
+      hint: 'Adding a source only registers what may be accessed; Salted Fish reads the content after inspecting it. For sites that require sign-in or verification, provide files instead.',
       noFolder: `Folder selection isn't supported here; you can select multiple files at once.`,
     },
     sources: {
@@ -305,12 +305,12 @@ export default {
       removeMessage:
         'Remove “{name}” and its derived sources from the list? Draft chapters already created and library content are kept.',
       userProvided: '{count} added by you',
-      agentFound: '{count} found by Tsukuyomi',
+      agentFound: '{count} found by Salted Fish',
       metadataOnlyCount: '{count} metadata only',
       title: 'Sources',
       filter: 'Filter by status',
-      empty: 'No sources yet. Add a URL or files, then let Tsukuyomi inspect them.',
-      agent: 'Found by Tsukuyomi',
+      empty: 'No sources yet. Add a URL or files, then let Salted Fish inspect them.',
+      agent: 'Found by Salted Fish',
       metadataOnly: 'Metadata only',
       removeLabel: 'Remove source {name}',
       removeLocked: 'Wait for the current operation to finish; pause a running task first',
@@ -329,21 +329,21 @@ export default {
       title: 'Import tasks',
       new: 'New task',
       empty:
-        'No import tasks yet. Create one, add URLs or files, and organize them with Tsukuyomi.',
+        'No import tasks yet. Create one, add URLs or files, and organize them with Salted Fish.',
       draftChapters: '{count} draft chapter | {count} draft chapters',
-      running: 'Tsukuyomi is working',
+      running: 'Salted Fish is working',
       removeLabel: 'Delete task {name}',
     },
     page: {
       title: 'AI import',
       intro:
-        'Provide a novel URL, TXT / Markdown / HTML / EPUB files, or a whole folder, and Tsukuyomi will inspect the sources, extract the text and organize volumes and chapters. You can edit the draft at any time; nothing is written to the library until you confirm the import plan, and you can revert it as long as the book has no later changes.',
+        'Provide a novel URL, TXT / Markdown / HTML / EPUB files, or a whole folder, and Salted Fish will inspect the sources, extract the text and organize volumes and chapters. You can edit the draft at any time; nothing is written to the library until you confirm the import plan, and you can revert it as long as the book has no later changes.',
       create: 'New import task',
       tasks: 'Tasks',
       sources: 'Sources',
       workbench: 'Import workbench',
       summary:
-        'Provide a URL or files and organize the volumes with Tsukuyomi. Nothing is written to the library until you confirm the plan.',
+        'Provide a URL or files and organize the volumes with Salted Fish. Nothing is written to the library until you confirm the plan.',
       chapters: 'Chapters',
       allTasks: 'All tasks',
       back: 'Back',
@@ -677,9 +677,9 @@ export default {
     },
     planPanel: {
       blockedRunning:
-        'Tsukuyomi is organizing. Pause or wait for this round to finish before generating or confirming a plan.',
+        'Salted Fish is organizing. Pause or wait for this round to finish before generating or confirming a plan.',
       blockedAnswer:
-        'Tsukuyomi is waiting for your answer. Reply before generating or confirming a plan.',
+        'Salted Fish is waiting for your answer. Reply before generating or confirming a plan.',
     },
     confirm: {
       header: 'Confirm import into the library',
@@ -740,7 +740,7 @@ export default {
         answer: 'Answer saved',
         compact: 'Conversation compacted',
       },
-      addSourceDetail: 'The source is registered; Tsukuyomi can now read and organize it.',
+      addSourceDetail: 'The source is registered; Salted Fish can now read and organize it.',
       failed: '{action} failed',
       removal: {
         chapter: 'Draft chapter removed',

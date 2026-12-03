@@ -31,8 +31,13 @@ export default {
       '开始{task}任务，当前为 planning 阶段，按 todo 顺序完成。\n\n{status}{title}{context}{start}\n\n【第{index}/{total}部分】\n{count}\n\n{text}{maintenance}{reminder}',
     subsequent:
       '继续{task}任务，第{index}/{total}部分，当前为 planning 阶段。\n{context}{start}\n\n{status}\n{reference}\n\n【待处理内容】\n{count}\n\n{text}{maintenance}',
+    fastFirst:
+      '直接开始{task}（第{index}/{total}部分）。直接调用工具提交全部段落译文，无需额外规划或状态切换步骤。{title}{context}\n\n【第{index}/{total}部分】\n{count}\n\n{text}{maintenance}',
+    fastSubsequent:
+      '继续直接{task}（第{index}/{total}部分）。直接调用工具提交全部段落译文。{context}\n\n{reference}\n\n【待处理内容】\n{count}\n\n{text}{maintenance}',
     reference: '使用当前记录中的目标语言译名。',
     titleInstruction: '\n\n在 working 阶段用 update_chapter_title 翻译当前章节标题：{title}',
+    fastTitleInstruction: '\n\n请同时用 update_chapter_title 翻译当前章节标题：{title}',
     count:
       '本部分包含{count}个段落，空段落已过滤。[index] 是从1开始的章节原始位置，可能跳号，仅用于阅读定位。提交必须使用 [ID: ...] 中的 paragraph_id。',
     maintenance: '\n空段落已过滤，无需输出或补回。',

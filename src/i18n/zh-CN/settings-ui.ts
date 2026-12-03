@@ -168,8 +168,8 @@ export default {
       testSucceededDetail: '{name} 测试通过',
       testFailed: '代理测试失败',
       builtIn: {
-        name: 'CORS Tsukuyomi (推荐使用)',
-        description: 'Tsukuyomi（月詠） - Moonlit Translator 默认代理 (#^.^#)。',
+        name: '内置 CORS 代理（备用）',
+        description: '用于网页抓取与浏览器端直连 AI 请求的备用代理。',
       },
     },
     importExport: {
@@ -218,12 +218,14 @@ export default {
       concurrencyHint: '同时进行的请求数量，建议值：3',
     },
     about: {
-      tagline: '月之神官，伴君译笔',
-      author: '作者',
+      tagline: '咸鱼故事 AI 小说翻译工作室',
+      author: '运营方',
       repository: '仓库',
       feedback: '反馈',
-      starPrompt: '如果月詠对你有帮助，欢迎到 GitHub 点个 Star，这是对作者最大的鼓励。',
+      starPrompt: '如果咸鱼翻译对你有帮助，欢迎到 GitHub 点个 Star 支持项目。',
       starAction: '在 GitHub 上点 Star',
+      openSourceCreditPrefix: '基于开源项目',
+      openSourceCreditSuffix: '（作者 Rozx，Apache-2.0 许可）',
     },
     page: {
       summary: '当前位于“{tab}”分区，可在桌面工具页中连续浏览与调整设置。',
@@ -234,6 +236,9 @@ export default {
       workbench: '设置工作台',
       title: '设置',
       backPrevious: '返回上一页',
+      advanced: '高级设置',
+      advancedShow: '展开高级设置',
+      advancedHide: '收起高级设置',
     },
     update: {
       progress: '更新下载进度',

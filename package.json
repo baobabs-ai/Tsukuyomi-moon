@@ -1,15 +1,15 @@
 {
   "name": "tsukuyomi-translator",
   "version": "0.21.1",
-  "description": "Tsukuyomi - Moonlit Translator",
-  "productName": "Tsukuyomi - Moonlit Translator",
-  "author": "rozx <rozx@heavyskymobile.com>",
+  "description": "Salted Fish Translator — AI novel translation studio by Salted Fish Stories",
+  "productName": "Salted Fish Translator",
+  "author": "Salted Fish Stories",
   "type": "module",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rozx/Tsukuyomi.git"
+    "url": "git+https://github.com/baobabs-ai/Tsukuyomi-moon.git"
   },
   "workspaces": [
     "src-electron"

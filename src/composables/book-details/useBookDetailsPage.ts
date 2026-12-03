@@ -95,7 +95,10 @@ import { useEditMode } from 'src/composables/book-details/useEditMode';
 import { useParagraphNavigation } from 'src/composables/book-details/useParagraphNavigation';
 import type { ChapterScrollToIndex } from 'src/composables/book-details/useChapterVirtualizer';
 import { useKeyboardShortcuts } from 'src/composables/book-details/useKeyboardShortcuts';
-import { useChapterTranslation } from 'src/composables/book-details/useChapterTranslation';
+import {
+  buildWorkflowModeMenuItem,
+  useChapterTranslation,
+} from 'src/composables/book-details/useChapterTranslation';
 import { applyBookSnapshot } from './book-undo-snapshot';
 import { MANUAL_ENTITY_WRITE } from './manual-entity-edits';
 import { useUndoRedo } from 'src/composables/useUndoRedo';
@@ -2366,6 +2369,8 @@ function createBookDetailsPageContext() {
           command: () => void retranslateAllParagraphs(),
         });
       }
+      items.push({ separator: true });
+      items.push(buildWorkflowModeMenuItem(settings));
       return items;
     }),
     openMobileBatchPicker: () => {

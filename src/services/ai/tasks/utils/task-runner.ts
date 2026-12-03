@@ -126,6 +126,11 @@ export interface ToolCallLoopConfig {
    * 章节标题（用于 working 阶段生成标题翻译待办）
    */
   chapterTitle?: string | undefined;
+  /**
+   * Fast / Direct translation mode: starts directly in `working`, skips multi-turn planning
+   * and review phases, and finishes as soon as all paragraph IDs in the chunk are received.
+   */
+  fastMode?: boolean;
 }
 
 /**
@@ -231,6 +236,7 @@ class TaskLoopSession {
 
   constructor(private config: ToolCallLoopConfig) {
     this.promptPolicy = createPromptPolicy();
+    this.currentStatus = config.fastMode ? 'working' : 'planning';
     this.allowedToolNames = new Set(config.tools.map((t) => t.function.name));
     this.stateMachine = new StateMachineEngine(config.taskType, this.currentStatus);
     this.metrics = createInitialMetrics();
@@ -266,8 +272,8 @@ class TaskLoopSession {
     this.startTime = Date.now();
     this.statusStartTime = Date.now();
 
-    // 初始化 TodoWorkflow（需要 taskId）
-    if (config.taskId) {
+    // 初始化 TodoWorkflow（需要 taskId；Fast Mode 跳过多轮规划待办清单，节省 token）
+    if (config.taskId && !config.fastMode) {
       this.todoWorkflow = new TodoWorkflow(
         config.taskType,
         config.taskId,
@@ -317,7 +323,7 @@ class TaskLoopSession {
       ...(tools.length > 0 ? { tools } : {}),
     };
 
-    const { result } = await runLLMRequest({
+    const { result, streamedReasoning } = await runLLMRequest({
       aiServiceConfig,
       request,
       generateText: this.config.generateText,
@@ -328,14 +334,18 @@ class TaskLoopSession {
       uiLocale: this.config.languages.uiLocale,
     });
 
-    // Save reasoning
-    if (aiProcessingStore && taskId && result.reasoningContent) {
+    // Save reasoning only when it was not already streamed chunk-by-chunk (avoids duplicate log blocks)
+    if (aiProcessingStore && taskId && result.reasoningContent && !streamedReasoning) {
       void aiProcessingStore.appendThinkingMessage(taskId, result.reasoningContent);
     }
 
     // Handle tool calls
     if (result.toolCalls && result.toolCalls.length > 0) {
       await this.processToolCalls(result, result.text);
+      if (this.config.fastMode && this.getCompleteness().allComplete) {
+        this.finishFastMode();
+        return { shouldContinue: false, shouldBreak: true };
+      }
       // 每轮结束都把待办清单刷新到历史末尾（旧快照会被同时移除）
       this.injectTodoContext();
       return { shouldContinue: true };
@@ -840,8 +850,36 @@ class TaskLoopSession {
     return { shouldContinue: true };
   }
 
-  private handleWorkingState(): { shouldContinue: boolean } {
-    const { paragraphIds, verifyCompleteness, taskType } = this.config;
+  private getCompleteness(): VerificationResult {
+    const { paragraphIds, verifyCompleteness } = this.config;
+    if (!paragraphIds || paragraphIds.length === 0) {
+      return { allComplete: false, missingIds: [] };
+    }
+    return verifyCompleteness
+      ? verifyCompleteness(paragraphIds, this.accumulatedParagraphs)
+      : verifyParagraphCompleteness(paragraphIds, this.accumulatedParagraphs);
+  }
+
+  private finishFastMode(): void {
+    const prev = this.currentStatus;
+    this.trackStatusDuration(prev, 'end');
+    this.setCurrentStatus('end');
+    const { aiProcessingStore, taskId, logLabel } = this.config;
+    if (aiProcessingStore && taskId) {
+      aiProcessingStore
+        .updateTask(taskId, { workflowStatus: 'end' })
+        .catch((error) => console.error(`[${logLabel}] Failed to update task:`, error));
+    }
+  }
+
+  private handleWorkingState(): { shouldContinue: boolean; shouldBreak?: boolean } {
+    const { taskType, fastMode } = this.config;
+    const verification = this.getCompleteness();
+
+    if (fastMode && verification.allComplete) {
+      this.finishFastMode();
+      return { shouldContinue: false, shouldBreak: true };
+    }
 
     // Loop detection with no output
     if (
@@ -857,16 +895,15 @@ class TaskLoopSession {
       return { shouldContinue: true };
     }
 
-    // Check completion
-    let allParagraphsReturned = false;
-    if (paragraphIds && paragraphIds.length > 0) {
-      const verification = verifyCompleteness
-        ? verifyCompleteness(paragraphIds, this.accumulatedParagraphs)
-        : verifyParagraphCompleteness(paragraphIds, this.accumulatedParagraphs);
-      allParagraphsReturned = verification.allComplete;
+    if (fastMode && verification.missingIds.length > 0) {
+      this.config.history.push({
+        role: 'user',
+        content: this.promptPolicy.getMissingParagraphsPrompt(taskType, verification.missingIds),
+      });
+      return { shouldContinue: true };
     }
 
-    if (allParagraphsReturned) {
+    if (verification.allComplete) {
       this.config.history.push({
         role: 'user',
         content:

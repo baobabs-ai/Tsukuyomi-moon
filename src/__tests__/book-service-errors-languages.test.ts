@@ -85,12 +85,12 @@ describe('书籍执行占用错误', () => {
     );
     await started.promise;
     const error = await rejection(BookExecutionGuard.commit('book', () => Promise.resolve()));
-    expect(error.message).toBe('TARGET_BUSY: 月詠助手（会话 s1），请等待执行和保存结束');
+    expect(error.message).toBe('TARGET_BUSY: 咸鱼助手（会话 s1），请等待执行和保存结束');
     expect(error.messageFor('en-US')).toBe(
-      'Tsukuyomi assistant (session s1): wait until they finish running and saving',
+      'Salted Fish assistant (session s1): wait until they finish running and saving',
     );
     expect(localizedErrorMessage(error, 'zh-TW', 'bookUi.chapterTask.unknownError')).toBe(
-      '月詠助手（工作階段 s1），請等待執行和儲存結束',
+      '鹹魚助手（工作階段 s1），請等待執行和儲存結束',
     );
     // 书籍同步只展示占用者列表，同样按界面语言渲染
     const syncError = new BookSyncError(
@@ -98,8 +98,8 @@ describe('书籍执行占用错误', () => {
       executionOwnersError(await BookExecutionGuard.occupants('book')),
     );
     expect(syncError.code).toBe('TARGET_BUSY');
-    expect(syncError.message).toBe('TARGET_BUSY: 月詠助手（会话 s1）');
-    expect(syncError.messageFor('en-US')).toBe('Tsukuyomi assistant (session s1)');
+    expect(syncError.message).toBe('TARGET_BUSY: 咸鱼助手（会话 s1）');
+    expect(syncError.messageFor('en-US')).toBe('Salted Fish assistant (session s1)');
     ending.resolve();
     await running;
   });

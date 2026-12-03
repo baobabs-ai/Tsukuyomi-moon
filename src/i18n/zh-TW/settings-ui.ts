@@ -168,8 +168,8 @@ export default {
       testSucceededDetail: '{name} 測試通過',
       testFailed: '代理測試失敗',
       builtIn: {
-        name: 'CORS Tsukuyomi（推薦使用）',
-        description: 'Tsukuyomi（月詠） - Moonlit Translator 預設代理 (#^.^#)。',
+        name: '內建 CORS 代理（備用）',
+        description: '用於網頁抓取與瀏覽器端直連 AI 請求的備用代理。',
       },
     },
     importExport: {
@@ -218,12 +218,14 @@ export default {
       concurrencyHint: '同時進行的請求數量，建議值：3',
     },
     about: {
-      tagline: '月之神官，伴君譯筆',
-      author: '作者',
+      tagline: '鹹魚故事 AI 小說翻譯工作室',
+      author: '營運方',
       repository: '儲存庫',
       feedback: '回饋',
-      starPrompt: '如果月詠對你有幫助，歡迎到 GitHub 點個 Star，這是對作者最大的鼓勵。',
+      starPrompt: '如果鹹魚翻譯對你有幫助，歡迎到 GitHub 點個 Star 支持專案。',
       starAction: '在 GitHub 上點 Star',
+      openSourceCreditPrefix: '基於開源專案',
+      openSourceCreditSuffix: '（作者 Rozx，Apache-2.0 授權）',
     },
     page: {
       summary: '目前位於「{tab}」分區，可在桌面工具頁中連續瀏覽與調整設定。',
@@ -234,6 +236,9 @@ export default {
       workbench: '設定工作台',
       title: '設定',
       backPrevious: '返回上一頁',
+      advanced: '進階設定',
+      advancedShow: '展開進階設定',
+      advancedHide: '收合進階設定',
     },
     update: {
       progress: '更新下載進度',

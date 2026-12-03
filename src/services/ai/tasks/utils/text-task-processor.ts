@@ -1,9 +1,12 @@
 import type { TodoParagraphInput } from 'src/services/todo-list-service';
 import type { AppLocale, ExecutionLanguages } from 'src/models/locale';
+import type { TranslationWorkflowMode } from 'src/models/settings';
 import { agentText, translateText } from 'src/i18n/translate';
 import { captureExecutionLanguages } from './execution-languages';
 import { createCancelledError, isAIDegradationError } from 'src/services/ai/core/errors';
-import { buildModelServiceConfig } from 'src/services/ai/core/model-config';
+import { buildModelServiceConfig, isGeminiFlashModel } from 'src/services/ai/core/model-config';
+import { getTranslationWorkflowMode } from 'src/services/agent-base/tasks/task-execution';
+import { verifyParagraphCompleteness } from './response-parser';
 /**
  * 通用文本任务处理器
  * 用于翻译、润色、校对服务的共同逻辑抽象
@@ -102,6 +105,9 @@ export interface TextTaskOptions {
 
   // AI 处理 Store
   aiProcessingStore?: AIProcessingStore | undefined;
+
+  // 翻译工作流模式覆盖（fast = 快速直译；deep = 规划/翻译/复核智能体）
+  workflowMode?: TranslationWorkflowMode | undefined;
 }
 
 /**
@@ -124,6 +130,7 @@ const TEXT_TASK_OPTION_KEYS = [
   'chunkSize',
   'allChapterParagraphs',
   'aiProcessingStore',
+  'workflowMode',
 ] as const satisfies ReadonlyArray<keyof TextTaskOptions>;
 
 // 编译期检查：若 TextTaskOptions 新增键但忘了加到上面的数组，这里就会报错
@@ -204,6 +211,7 @@ export interface TaskSpecificConfig {
     skipAskUser: boolean;
     isFirstChunk: boolean;
     enableOriginalTextValidation: boolean;
+    fastMode?: boolean;
   }) => string;
   // 是否获取前一章节信息（可选，仅翻译服务使用）
   enablePreviousChapter?: boolean | undefined;
@@ -305,6 +313,79 @@ function filterValidParagraphs(
   return validParagraphs;
 }
 
+function resolveFastMode(taskType: TaskType, workflowMode?: TranslationWorkflowMode): boolean {
+  if (taskType !== 'translation') return false;
+  const resolved = workflowMode ?? getTranslationWorkflowMode() ?? 'deep';
+  return resolved === 'fast';
+}
+
+function resolveTaskTools(params: {
+  fastMode: boolean;
+  bookId: string | undefined;
+  skipAskUser: boolean;
+  enableOriginalTextValidation: boolean;
+  hasTitleExtractor: boolean;
+}): AITool[] {
+  const { fastMode, bookId, skipAskUser, enableOriginalTextValidation, hasTitleExtractor } = params;
+  const rawTools = ToolRegistry.getTranslationTools(bookId, {
+    excludeAskUser: skipAskUser,
+    enableOriginalTextValidation,
+  });
+  if (!fastMode) return rawTools;
+
+  const fastTools = rawTools.filter(
+    (tool) =>
+      tool.function.name === 'add_translation_batch' ||
+      (hasTitleExtractor && tool.function.name === 'update_chapter_title'),
+  );
+  if (fastTools.some((tool) => tool.function.name === 'add_translation_batch')) {
+    return fastTools;
+  }
+  return [
+    ...fastTools,
+    ...ToolRegistry.getTranslationToolsForAI({ enableOriginalTextValidation }),
+  ];
+}
+
+function buildTaskExecutionConfig(params: {
+  model: AIModel;
+  taskType: TaskType;
+  temperature: number | undefined;
+  limits: { contextWindow?: number | undefined; maxOutput?: number | undefined };
+  signal: AbortSignal;
+  fastMode: boolean;
+}): AIServiceConfig {
+  const { model, taskType, temperature, limits, signal, fastMode } = params;
+  const modelTemperature =
+    temperature ??
+    model.isDefault[taskType === 'translation' ? 'translation' : 'proofreading']?.temperature ??
+    0.7;
+  const config = buildModelServiceConfig(model, {
+    temperature: modelTemperature,
+    maxInputTokens: limits.contextWindow,
+    maxOutputTokens: limits.maxOutput,
+    signal,
+  });
+  if (
+    fastMode &&
+    isGeminiFlashModel(model.provider, model.model) &&
+    (!config.thinkingLevel || config.thinkingLevel === 'provider-default')
+  ) {
+    config.thinkingLevel = 'low';
+  }
+  return config;
+}
+
+function collectReferencedMemoryIds(actions: ActionInfo[]): string[] {
+  const referencedMemoryIds = new Set<string>();
+  for (const action of actions) {
+    for (const memoryId of getReferencedMemoryIdsFromAction(action)) {
+      referencedMemoryIds.add(memoryId);
+    }
+  }
+  return Array.from(referencedMemoryIds);
+}
+
 /**
  * 通用文本任务处理器
  */
@@ -344,9 +425,7 @@ export async function processTextTask(
   // 内部 action 处理函数
   const handleAction = (action: ActionInfo) => {
     actions.push(action);
-    if (options.onAction) {
-      options.onAction(action);
-    }
+    options.onAction?.(action);
   };
 
   // 验证输入
@@ -378,14 +457,6 @@ export async function processTextTask(
     throw new Error(translateText(languages.uiLocale, 'aiRun.modelDisabled'));
   }
 
-  // console.log(`[${logLabel}] 🚀 开始${taskLabel}任务`, {
-  //   段落数量: content?.length || 0,
-  //   有效段落数: validParagraphs.length,
-  //   AI模型: model.name,
-  //   AI提供商: model.provider,
-  //   书籍ID: bookId || '无',
-  // });
-
   const limits = await resolveModelLimits(model);
 
   // 初始化任务
@@ -411,31 +482,29 @@ export async function processTextTask(
 
   try {
     const service = AIServiceFactory.getService(model.provider);
+    const fastMode = resolveFastMode(taskType, options.workflowMode);
     const skipAskUser = await isSkipAskUserEnabled(bookId);
     const enableOriginalTextValidation = isOriginalTextValidationEnabled(bookId);
-    const tools = ToolRegistry.getTranslationTools(bookId, {
-      excludeAskUser: skipAskUser,
+    const tools = resolveTaskTools({
+      fastMode,
+      bookId,
+      skipAskUser,
       enableOriginalTextValidation,
+      hasTitleExtractor: Boolean(onTitleExtracted),
     });
 
-    // 获取温度配置
-    const modelTemperature =
-      temperature ??
-      model.isDefault[taskType === 'translation' ? 'translation' : 'proofreading']?.temperature ??
-      0.7;
-
-    const config = buildModelServiceConfig(model, {
-      temperature: modelTemperature,
-      maxInputTokens: limits.contextWindow,
-      maxOutputTokens: limits.maxOutput,
+    const config = buildTaskExecutionConfig({
+      model,
+      taskType,
+      temperature,
+      limits,
       signal: finalSignal,
+      fastMode,
     });
 
-    // 获取特殊指令
+    // 获取特殊指令与上下文区块
     const specialInstructions = getSpecialInstructions(bookId, chapterId, taskType);
-
-    // 构建系统提示词
-    const todosPrompt = getTodosSystemPrompt(!!taskId);
+    const todosPrompt = fastMode ? '' : getTodosSystemPrompt(!!taskId);
     const specialInstructionsSection = buildSpecialInstructionsSection(specialInstructions);
     const bookContextSection = await buildBookContextSection(bookId);
     const chapterContextSection = buildChapterContextSection(chapterId, chapterTitle);
@@ -450,30 +519,24 @@ export async function processTextTask(
       logLabel,
     });
 
-    // 构建系统提示词（第一个 chunk）
+    const commonSystemPromptParams = {
+      languages,
+      todosPrompt,
+      bookContextSection,
+      chapterContextSection: chapterContextSection + previousChapterSection,
+      specialInstructionsSection,
+      tools,
+      skipAskUser,
+      enableOriginalTextValidation,
+      fastMode,
+    };
     const systemPromptFirst = buildSystemPrompt({
-      languages,
-      todosPrompt,
-      bookContextSection,
-      chapterContextSection: chapterContextSection + previousChapterSection,
-      specialInstructionsSection,
-      tools,
-      skipAskUser,
+      ...commonSystemPromptParams,
       isFirstChunk: true,
-      enableOriginalTextValidation,
     });
-
-    // 构建系统提示词（后续 chunk）
     const systemPromptSubsequent = buildSystemPrompt({
-      languages,
-      todosPrompt,
-      bookContextSection,
-      chapterContextSection: chapterContextSection + previousChapterSection,
-      specialInstructionsSection,
-      tools,
-      skipAskUser,
+      ...commonSystemPromptParams,
       isFirstChunk: false,
-      enableOriginalTextValidation,
     });
 
     if (aiProcessingStore && taskId) {
@@ -484,14 +547,8 @@ export async function processTextTask(
 
     // 切分文本
     const CHUNK_SIZE = resolveRuntimeTaskChunkSize(options.chunkSize ?? DEFAULT_TASK_CHUNK_SIZE);
-    // buildFormattedChunks 使用 originalIndices 映射获取章节原始位置
-    // buildChunks 遍历全量段落数组，直接使用数组索引作为章节原始位置
-    // 翻译路径使用 allChapterParagraphs（如果有），确保索引为章节原始位置
     const translationSourceParagraphs =
       allParagraphs && allParagraphs.length > 0 ? allParagraphs : content;
-    // 构建有效段落 ID 集合，用于在 buildChunks 中过滤
-    // 当 continueTranslation 只传入未翻译段落时，validParagraphIds 仅包含这些段落的 ID
-    // 这样 buildChunks 在遍历 allChapterParagraphs 时，只会包含目标段落，而非所有段落
     const validParagraphIds = new Set(validParagraphs.map((p) => p.id));
     const buildChunksForIds = makeBuildChunksForIds({
       targetLanguage: languages.targetLanguage,
@@ -505,16 +562,10 @@ export async function processTextTask(
 
     let resultText = '';
     const paragraphResults: { id: string; translation: string }[] = [];
-
-    // 存储原始翻译（用于比较变化）
     const originalTranslations = requiresTranslation
       ? buildOriginalTranslationsMap(validParagraphs, languages.targetLanguage)
       : new Map<string, string>();
-
-    // 跟踪已处理的段落
     const processedParagraphIds = new Set<string>();
-
-    // 获取章节第一个非空段落
     const chapterFirstNonEmptyParagraphId = await getChapterFirstNonEmptyParagraphId(
       chapterId,
       logLabel,
@@ -556,6 +607,7 @@ export async function processTextTask(
       onToast: options.onToast,
       modelId: model.id,
       enableBriefPlanning,
+      fastMode,
       verifyCompleteness,
       enableOriginalTextValidation,
       actions,
@@ -570,10 +622,7 @@ export async function processTextTask(
     });
     resultText += appendedText;
 
-    // 完成流
-    if (onChunk) {
-      await onChunk({ text: '', done: true });
-    }
+    await onChunk?.({ text: '', done: true });
 
     // 验证翻译完整性（仅翻译模式）
     if (taskType === 'translation') {
@@ -583,20 +632,12 @@ export async function processTextTask(
     // 完成任务
     void completeTask(taskId, aiProcessingStore, taskType, languages.uiLocale);
 
-    // 收集引用的记忆 ID
-    const referencedMemoryIds = new Set<string>();
-    for (const action of actions) {
-      for (const memoryId of getReferencedMemoryIdsFromAction(action)) {
-        referencedMemoryIds.add(memoryId);
-      }
-    }
-
     return {
       text: resultText,
       paragraphTranslations: paragraphResults,
       actions,
       ...(titleTranslation ? { titleTranslation } : {}),
-      referencedMemories: Array.from(referencedMemoryIds),
+      referencedMemories: collectReferencedMemoryIds(actions),
       ...(taskId ? { taskId } : {}),
     };
   } catch (error) {
@@ -726,8 +767,10 @@ function updateChunkStartStatus(params: {
   chunkIndex: number;
   totalChunks: number;
   logLabel: string;
+  fastMode?: boolean;
 }): void {
-  const { aiProcessingStore, taskId, taskLabel, chunkIndex, totalChunks, logLabel } = params;
+  const { aiProcessingStore, taskId, taskLabel, chunkIndex, totalChunks, logLabel, fastMode } =
+    params;
   if (!aiProcessingStore || !taskId) return;
 
   aiProcessingStore
@@ -737,7 +780,7 @@ function updateChunkStartStatus(params: {
         total: totalChunks,
       }),
       status: 'processing',
-      workflowStatus: 'planning',
+      workflowStatus: fastMode ? 'working' : 'planning',
     })
     .catch((error) => console.error(`[${logLabel}] Failed to update task:`, error));
 
@@ -1079,6 +1122,7 @@ interface ChunkProcessingContext {
   onToast: ToastCallback | undefined;
   modelId: string;
   enableBriefPlanning: boolean;
+  fastMode: boolean;
   verifyCompleteness: TaskSpecificConfig['verifyCompleteness'];
   enableOriginalTextValidation: boolean;
   actions: ActionInfo[];
@@ -1158,6 +1202,7 @@ async function processSingleChunk(
     chunkIndex,
     totalChunks: ctx.chunks.length,
     logLabel: ctx.logLabel,
+    fastMode: ctx.fastMode,
   });
   reportProgress(ctx.onProgress, ctx.chunks.length, chunkIndex, actualChunk.paragraphIds);
 
@@ -1290,6 +1335,7 @@ async function buildChunkUserContent(params: {
     firstParagraphId,
     ctx.languages,
     actualChunk.paragraphIds,
+    ctx.fastMode,
   );
 }
 
@@ -1334,13 +1380,16 @@ async function runToolLoopForChunk(params: {
     logLabel: ctx.logLabel,
     chunkIndex,
     isBriefPlanning: ctx.enableBriefPlanning && chunkIndex > 0,
+    fastMode: ctx.fastMode,
     collectedActions: ctx.actions,
     verifyCompleteness:
       ctx.verifyCompleteness ??
-      ((_expectedIds, _receivedTranslations) => ({
-        allComplete: ctx.onlyChangedParagraphs ? true : false,
-        missingIds: [],
-      })),
+      (ctx.fastMode
+        ? verifyParagraphCompleteness
+        : (_expectedIds, _receivedTranslations) => ({
+            allComplete: ctx.onlyChangedParagraphs ? true : false,
+            missingIds: [],
+          })),
     onParagraphsExtracted: wrapOnParagraphsExtracted({
       ctx,
       actualChunk,

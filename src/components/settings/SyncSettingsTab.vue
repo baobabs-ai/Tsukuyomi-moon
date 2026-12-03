@@ -951,193 +951,224 @@ const deleteGist = () => {
     },
   });
 };
+const showGistSection = ref(false);
+watch(
+  gistEnabled,
+  (enabled) => {
+    if (enabled) {
+      showGistSection.value = true;
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
   <SettingsPanel>
     <CloudSyncSection />
 
-    <!-- 账号与 Gist -->
-    <SettingsSection :title="t('syncUi.settings.title')">
-      <template #description>
-        {{ t('syncUi.settings.description') }}
-        {{ t('syncUi.settings.tokenScope') }} <code>gist</code>
-      </template>
-
-      <SettingsToggleRow
-        input-id="gist-enabled"
-        :label="t('syncUi.settings.enable')"
-        :model-value="gistEnabled"
-        :disabled="isRevisionActionLocked"
-        @update:model-value="handleGistEnabledChange"
-      />
-
-      <SettingsField :label="t('syncUi.settings.username')" input-id="gist-username">
-        <InputText
-          id="gist-username"
-          v-model="gistUsername"
-          :placeholder="t('syncUi.settings.usernamePlaceholder')"
-          class="w-full"
-          :disabled="gistInputDisabled"
-          @blur="() => saveGistConfig()"
-        />
-      </SettingsField>
-
-      <SettingsField
-        label="GitHub Personal Access Token"
-        input-id="gist-token"
-        :hint="t('syncUi.settings.tokenHelp')"
+    <div class="gist-collapse-bar">
+      <button
+        type="button"
+        class="gist-collapse-btn"
+        :aria-expanded="showGistSection"
+        @click="showGistSection = !showGistSection"
       >
-        <Password
-          v-model="gistToken"
+        <div class="gist-collapse-copy">
+          <span class="gist-collapse-title">{{ t('syncUi.settings.gistCollapseTitle') }}</span>
+          <span class="gist-collapse-hint">{{ t('syncUi.settings.gistCollapseHint') }}</span>
+        </div>
+        <i
+          class="pi"
+          :class="showGistSection ? 'pi-chevron-up' : 'pi-chevron-down'"
+          aria-hidden="true"
+        />
+      </button>
+    </div>
+
+    <template v-if="showGistSection">
+      <!-- 账号与 Gist -->
+      <SettingsSection :title="t('syncUi.settings.title')">
+        <template #description>
+          {{ t('syncUi.settings.description') }}
+          {{ t('syncUi.settings.tokenScope') }} <code>gist</code>
+        </template>
+
+        <SettingsToggleRow
+          input-id="gist-enabled"
+          :label="t('syncUi.settings.enable')"
+          :model-value="gistEnabled"
+          :disabled="isRevisionActionLocked"
+          @update:model-value="handleGistEnabledChange"
+        />
+
+        <SettingsField :label="t('syncUi.settings.username')" input-id="gist-username">
+          <InputText
+            id="gist-username"
+            v-model="gistUsername"
+            :placeholder="t('syncUi.settings.usernamePlaceholder')"
+            class="w-full"
+            :disabled="gistInputDisabled"
+            @blur="() => saveGistConfig()"
+          />
+        </SettingsField>
+
+        <SettingsField
+          label="GitHub Personal Access Token"
           input-id="gist-token"
-          :placeholder="t('syncUi.settings.tokenPlaceholder')"
-          fluid
+          :hint="t('syncUi.settings.tokenHelp')"
+        >
+          <Password
+            v-model="gistToken"
+            input-id="gist-token"
+            :placeholder="t('syncUi.settings.tokenPlaceholder')"
+            fluid
+            :disabled="gistInputDisabled"
+            :feedback="false"
+            toggle-mask
+            @blur="() => saveGistConfig()"
+          />
+        </SettingsField>
+
+        <SettingsField
+          :label="t('syncUi.settings.gistIdLabel')"
+          input-id="gist-id"
+          :hint="t('syncUi.settings.gistIdHelp')"
+        >
+          <InputText
+            id="gist-id"
+            v-model="gistId"
+            :placeholder="t('syncUi.settings.gistIdPlaceholder')"
+            class="w-full"
+            :disabled="gistInputDisabled"
+            @blur="() => saveGistConfig()"
+          />
+        </SettingsField>
+
+        <template #actions>
+          <Button
+            :label="t('syncUi.settings.validateToken')"
+            icon="pi pi-check-circle"
+            outlined
+            :disabled="validateTokenDisabled"
+            :loading="gistValidating"
+            @click="validateGistToken"
+          />
+        </template>
+      </SettingsSection>
+
+      <!-- 自动同步 -->
+      <SettingsSection :title="t('syncUi.settings.autoSyncTitle')">
+        <SettingsToggleRow
+          input-id="auto-sync-enabled"
+          :label="t('syncUi.settings.autoSync')"
+          :model-value="autoSyncEnabled"
           :disabled="gistInputDisabled"
-          :feedback="false"
-          toggle-mask
-          @blur="() => saveGistConfig()"
+          @update:model-value="handleAutoSyncEnabledChange"
         />
-      </SettingsField>
-
-      <SettingsField
-        :label="t('syncUi.settings.gistIdLabel')"
-        input-id="gist-id"
-        :hint="t('syncUi.settings.gistIdHelp')"
-      >
-        <InputText
-          id="gist-id"
-          v-model="gistId"
-          :placeholder="t('syncUi.settings.gistIdPlaceholder')"
-          class="w-full"
-          :disabled="gistInputDisabled"
-          @blur="() => saveGistConfig()"
-        />
-      </SettingsField>
-
-      <template #actions>
-        <Button
-          :label="t('syncUi.settings.validateToken')"
-          icon="pi pi-check-circle"
-          outlined
-          :disabled="validateTokenDisabled"
-          :loading="gistValidating"
-          @click="validateGistToken"
-        />
-      </template>
-    </SettingsSection>
-
-    <!-- 自动同步 -->
-    <SettingsSection :title="t('syncUi.settings.autoSyncTitle')">
-      <SettingsToggleRow
-        input-id="auto-sync-enabled"
-        :label="t('syncUi.settings.autoSync')"
-        :model-value="autoSyncEnabled"
-        :disabled="gistInputDisabled"
-        @update:model-value="handleAutoSyncEnabledChange"
-      />
-      <SettingsField
-        v-if="autoSyncEnabled"
-        :label="t('syncUi.settings.interval')"
-        input-id="sync-interval"
-        :hint="t('syncUi.settings.intervalHint', { minutes: syncIntervalMinutes ?? 0 })"
-      >
-        <InputNumber
+        <SettingsField
+          v-if="autoSyncEnabled"
+          :label="t('syncUi.settings.interval')"
           input-id="sync-interval"
-          :model-value="syncIntervalMinutes"
-          :min="1"
-          :max="1440"
-          show-buttons
-          button-layout="horizontal"
-          class="w-40"
-          :disabled="gistInputDisabled"
-          @focus="stopAutoSync"
-          @update:model-value="handleSyncIntervalChange"
-        />
-      </SettingsField>
-    </SettingsSection>
+          :hint="t('syncUi.settings.intervalHint', { minutes: syncIntervalMinutes ?? 0 })"
+        >
+          <InputNumber
+            input-id="sync-interval"
+            :model-value="syncIntervalMinutes"
+            :min="1"
+            :max="1440"
+            show-buttons
+            button-layout="horizontal"
+            class="w-40"
+            :disabled="gistInputDisabled"
+            @focus="stopAutoSync"
+            @update:model-value="handleSyncIntervalChange"
+          />
+        </SettingsField>
+      </SettingsSection>
 
-    <!-- 立即同步 -->
-    <SettingsSection :title="t('syncUi.settings.syncNowTitle')" :description="lastSyncLabel">
-      <ForceSyncToggle :disabled="syncActionDisabled" />
-      <template #actions>
-        <Button
-          :label="syncButtonLabel"
-          icon="pi pi-sync"
-          :severity="syncButtonSeverity"
-          :disabled="syncActionDisabled"
-          :loading="gistSyncing"
-          @click="handleSyncClick"
-        />
-      </template>
-    </SettingsSection>
+      <!-- 立即同步 -->
+      <SettingsSection :title="t('syncUi.settings.syncNowTitle')" :description="lastSyncLabel">
+        <ForceSyncToggle :disabled="syncActionDisabled" />
+        <template #actions>
+          <Button
+            :label="syncButtonLabel"
+            icon="pi pi-sync"
+            :severity="syncButtonSeverity"
+            :disabled="syncActionDisabled"
+            :loading="gistSyncing"
+            @click="handleSyncClick"
+          />
+        </template>
+      </SettingsSection>
 
-    <SyncCleanupPanel
-      v-if="hasRevisionHistory"
-      :config="cleanupConfig"
-      @cleaned="handleCleanupCompleted"
-    />
+      <SyncCleanupPanel
+        v-if="hasRevisionHistory"
+        :config="cleanupConfig"
+        @cleaned="handleCleanupCompleted"
+      />
 
-    <!-- 修订历史 -->
-    <SettingsSection v-if="hasRevisionHistory" :title="t('syncUi.settings.revisions')">
-      <template #header-actions>
-        <Button
-          icon="pi pi-refresh"
-          text
-          rounded
-          size="small"
-          :aria-label="t('syncUi.settings.revisions')"
-          :disabled="loadRevisionsBtnDisabled"
-          :loading="loadingRevisions"
-          @click="loadRevisions"
-        />
-      </template>
+      <!-- 修订历史 -->
+      <SettingsSection v-if="hasRevisionHistory" :title="t('syncUi.settings.revisions')">
+        <template #header-actions>
+          <Button
+            icon="pi pi-refresh"
+            text
+            rounded
+            size="small"
+            :aria-label="t('syncUi.settings.revisions')"
+            :disabled="loadRevisionsBtnDisabled"
+            :loading="loadingRevisions"
+            @click="loadRevisions"
+          />
+        </template>
 
-      <div v-if="revisions.length > 0" class="space-y-2">
-        <SyncRevisionCard
-          v-for="revision in revisions"
-          :key="revision.version"
-          :version="revision.version"
-          :committed-at="revision.committedAt"
-          :additions="revision.changeStatus.additions"
-          :deletions="revision.changeStatus.deletions"
-          :files="revision.files"
-          :snapshot-book-ids="revision.snapshotBookIds"
-          :is-expanded="expandedRevisions.has(revision.version)"
-          :is-loading-details="loadingRevisionDetails.has(revision.version)"
-          :is-reverting="revertingVersion === revision.version"
-          :is-restore-disabled="isRevisionRestoreDisabled(revision.version)"
-          @toggle="toggleRevision(revision.version)"
-          @revert="(event) => revertToRevision(revision.version, event)"
-        />
-      </div>
+        <div v-if="revisions.length > 0" class="space-y-2">
+          <SyncRevisionCard
+            v-for="revision in revisions"
+            :key="revision.version"
+            :version="revision.version"
+            :committed-at="revision.committedAt"
+            :additions="revision.changeStatus.additions"
+            :deletions="revision.changeStatus.deletions"
+            :files="revision.files"
+            :snapshot-book-ids="revision.snapshotBookIds"
+            :is-expanded="expandedRevisions.has(revision.version)"
+            :is-loading-details="loadingRevisionDetails.has(revision.version)"
+            :is-reverting="revertingVersion === revision.version"
+            :is-restore-disabled="isRevisionRestoreDisabled(revision.version)"
+            @toggle="toggleRevision(revision.version)"
+            @revert="(event) => revertToRevision(revision.version, event)"
+          />
+        </div>
 
-      <p v-if="hasNoRevisions" class="text-sm text-moon/60 text-center py-2">
-        {{ t('syncUi.settings.noRevisions') }}
-      </p>
-      <p v-if="loadingRevisions" class="text-sm text-moon/60 text-center py-2">
-        {{ t('syncUi.settings.loading') }}
-      </p>
-    </SettingsSection>
+        <p v-if="hasNoRevisions" class="text-sm text-moon/60 text-center py-2">
+          {{ t('syncUi.settings.noRevisions') }}
+        </p>
+        <p v-if="loadingRevisions" class="text-sm text-moon/60 text-center py-2">
+          {{ t('syncUi.settings.loading') }}
+        </p>
+      </SettingsSection>
 
-    <!-- 删除 Gist（危险操作） -->
-    <SettingsSection
-      tone="danger"
-      :title="t('syncUi.settings.dangerTitle')"
-      :description="t('syncUi.settings.dangerDescription')"
-    >
-      <template #actions>
-        <Button
-          :label="t('syncUi.settings.deleteGist')"
-          icon="pi pi-trash"
-          severity="danger"
-          outlined
-          :disabled="deleteGistDisabled"
-          :loading="gistSyncing"
-          @click="deleteGist"
-        />
-      </template>
-    </SettingsSection>
+      <!-- 删除 Gist（危险操作） -->
+      <SettingsSection
+        tone="danger"
+        :title="t('syncUi.settings.dangerTitle')"
+        :description="t('syncUi.settings.dangerDescription')"
+      >
+        <template #actions>
+          <Button
+            :label="t('syncUi.settings.deleteGist')"
+            icon="pi pi-trash"
+            severity="danger"
+            outlined
+            :disabled="deleteGistDisabled"
+            :loading="gistSyncing"
+            @click="deleteGist"
+          />
+        </template>
+      </SettingsSection>
+    </template>
 
     <!-- 确认对话框（force-sync group 挂在 MainLayout，这里不重复挂） -->
     <ConfirmDialog group="sync" />
@@ -1150,3 +1181,49 @@ const deleteGist = () => {
     />
   </SettingsPanel>
 </template>
+
+<style scoped>
+.gist-collapse-bar {
+  margin-top: 0.25rem;
+}
+
+.gist-collapse-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.9rem 1.1rem;
+  border-radius: 14px;
+  border: 1px dashed var(--white-opacity-10, rgba(255, 255, 255, 0.12));
+  background: var(--white-opacity-2, rgba(255, 255, 255, 0.02));
+  color: var(--moon-50-opacity-85);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.gist-collapse-btn:hover {
+  border-color: var(--tsukuyomi-200-opacity-25, rgba(186, 201, 219, 0.25));
+  background: var(--white-opacity-4, rgba(255, 255, 255, 0.04));
+}
+
+.gist-collapse-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.gist-collapse-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--primary-200);
+}
+
+.gist-collapse-hint {
+  font-size: 0.78rem;
+  color: var(--moon-50-opacity-55);
+}
+</style>

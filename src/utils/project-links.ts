@@ -2,11 +2,14 @@
  * 项目对外链接（GitHub 仓库 / Issue）
  */
 
-/** GitHub 仓库地址（同时也是 Star 的落地页） */
-export const PROJECT_REPO_URL = 'https://github.com/rozx/Tsukuyomi';
+/** GitHub 仓库地址（同时也是 Star 与 Issue 反馈的落地页） */
+export const PROJECT_REPO_URL = 'https://github.com/baobabs-ai/Tsukuyomi-moon';
 
 /** GitHub Issue 列表 */
 export const PROJECT_ISSUES_URL = `${PROJECT_REPO_URL}/issues`;
+
+/** GitHub Releases 最新版本地址 */
+export const PROJECT_RELEASES_URL = `${PROJECT_REPO_URL}/releases/latest`;
 
 /** Salted Fish Stories 读者主站链接 */
 export const READER_SITE_URL = 'https://saltedfishstories.com/en/';

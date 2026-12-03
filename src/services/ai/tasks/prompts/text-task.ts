@@ -13,6 +13,7 @@ import { taskPromptLabel } from './runner';
 import {
   getToolUsageInstructions,
   getOutputFormatRules,
+  getFastOutputFormatRules,
   getToolScopeRules,
   hasQueryChapterTool,
   MAX_TRANSLATION_BATCH_SIZE,
@@ -29,9 +30,10 @@ export interface TextTaskPromptParams {
   skipAskUser?: boolean;
   includeChapterTitle?: boolean;
   enableOriginalTextValidation?: boolean;
+  fastMode?: boolean;
 }
 
-/** 批次与单段复用准确性、语言及符号规则，单段不注入状态机。 */
+/** 批次与单段复用准确性、语言及符号规则，单段与快速模式不注入状态机。 */
 export function buildTextTaskSystemPrompt(
   taskType: TaskType,
   params: TextTaskPromptParams,
@@ -63,6 +65,11 @@ export function buildTextTaskSystemPrompt(
         query: hasQueryChapterTool(params.tools) ? agentText('aiText.query') : '',
         max: MAX_TRANSLATION_BATCH_SIZE,
       }),
+    );
+  } else if (params.fastMode) {
+    sections.push(
+      getToolScopeRules(params.tools),
+      getFastOutputFormatRules(taskType, { ...params, languages }),
     );
   } else {
     sections.push(

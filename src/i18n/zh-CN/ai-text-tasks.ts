@@ -73,6 +73,9 @@ export default {
     },
     restriction:
       'add_translation_batch 仅在{states}调用，单次最多{max}段；标题只在 working 写入。working 禁止术语/角色/记忆写入，end 禁止继续调用工具。',
+    fastOutput:
+      '【快速直接翻译模式】无需规划或状态切换，直接调用工具提交译文。\n1. 使用 add_translation_batch 提交所有段落译文（单次最多{max}段），必须使用 [ID: xxx] 中的 paragraph_id，禁止使用 index。{prefix}示例：{paragraphExample}\n{title}2. 覆盖全部任务段落，段落 ID 与原文 1:1 对应；包括已经是目标语言的段落也要原样提交。\n3. 遇到 error_code、invalid_items、invalid_paragraph_ids、failed_paragraphs 等结构化错误时，只修复报错项后重试，禁止重排段落、猜测或替换 paragraph_id。\n4. 所有段落提交完毕后任务将自动结束，无需调用状态切换或写入术语/角色/记忆工具。\n使用{dialogLanguage}向用户简短报告当前任务与进度。',
+    fastTitle: '同时调用 update_chapter_title 翻译当前章节标题。示例：{example}\n',
     single:
       '仅在需要更多信息时查询参考上下文或调用工具。{query}\n直接调用 add_translation_batch 提交结果（单次最多{max}段）。禁止创建、更新或删除术语及角色，取得足够信息就立即提交，无需改动时直接结束。',
     singleUser:

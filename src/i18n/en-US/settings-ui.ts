@@ -176,8 +176,8 @@ export default {
       testSucceededDetail: '{name} passed the test',
       testFailed: 'Proxy test failed',
       builtIn: {
-        name: 'CORS Tsukuyomi (recommended)',
-        description: 'Default proxy for Tsukuyomi - Moonlit Translator (#^.^#)',
+        name: 'Built-in CORS proxy (fallback)',
+        description: 'Fallback CORS proxy for web scraping and direct browser AI calls',
       },
     },
     importExport: {
@@ -226,12 +226,15 @@ export default {
       concurrencyHint: 'Number of simultaneous requests; 3 is recommended',
     },
     about: {
-      tagline: 'A translation companion for fiction',
-      author: 'Author',
+      tagline: 'AI novel translation studio by Salted Fish Stories',
+      author: 'Publisher',
       repository: 'Repository',
       feedback: 'Feedback',
-      starPrompt: 'If Tsukuyomi helps you, a star on GitHub is the best way to support the author.',
+      starPrompt:
+        'If Salted Fish Translator helps you, a star on GitHub is a great way to support the project.',
       starAction: 'Star on GitHub',
+      openSourceCreditPrefix: 'Based on',
+      openSourceCreditSuffix: 'by Rozx (Apache-2.0)',
     },
     page: {
       summary: 'You are in “{tab}”. Browse and adjust settings continuously in this workspace.',
@@ -242,6 +245,9 @@ export default {
       workbench: 'Settings workbench',
       title: 'Settings',
       backPrevious: 'Back to previous page',
+      advanced: 'Advanced',
+      advancedShow: 'Show advanced settings',
+      advancedHide: 'Hide advanced settings',
     },
     update: {
       progress: 'Update download progress',

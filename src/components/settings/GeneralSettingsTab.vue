@@ -19,6 +19,24 @@
           @update:model-value="setLocale"
         />
       </SettingsField>
+
+      <SettingsField
+        :label="t('settings.general.translationMode')"
+        input-id="translation-workflow-mode"
+        :hint="t('settings.general.translationModeHint')"
+        hint-id="translation-workflow-mode-hint"
+      >
+        <Select
+          input-id="translation-workflow-mode"
+          :model-value="settings.translationWorkflowMode"
+          :options="translationModes"
+          option-label="label"
+          option-value="value"
+          class="w-full"
+          aria-describedby="translation-workflow-mode-hint"
+          @update:model-value="setTranslationMode"
+        />
+      </SettingsField>
     </SettingsSection>
 
     <SettingsSection :title="t('settings.taskQueue.title')">
@@ -44,7 +62,7 @@
       </SettingsField>
     </SettingsSection>
 
-    <SettingsSection :title="t('settings.deskPet.title')">
+    <SettingsSection v-if="isElectron" :title="t('settings.deskPet.title')">
       <SettingsToggleRow
         input-id="desk-pet-enabled"
         :label="t('settings.deskPet.show')"
@@ -66,6 +84,7 @@ import SettingsSection from './form/SettingsSection.vue';
 import SettingsField from './form/SettingsField.vue';
 import SettingsToggleRow from './form/SettingsToggleRow.vue';
 import { isAppLocale, resolveAppLocale } from 'src/models/locale';
+import { isTranslationWorkflowMode } from 'src/models/settings';
 import { languageOptions } from 'src/i18n/translate';
 import {
   TASK_QUEUE_MAX_CONCURRENT_MAX,
@@ -73,12 +92,18 @@ import {
 } from 'src/models/task-queue';
 import { useSettingsStore } from 'src/stores/settings';
 import { useToastWithHistory } from 'src/composables/useToastHistory';
+import { useElectron } from 'src/composables/useElectron';
 
 const { t, locale } = useI18n();
 const settings = useSettingsStore();
 const toast = useToastWithHistory();
+const { isElectron } = useElectron();
 const saving = ref(false);
 const languages = computed(() => languageOptions(resolveAppLocale(locale.value, [])));
+const translationModes = computed(() => [
+  { label: t('settings.general.translationModeFast'), value: 'fast' },
+  { label: t('settings.general.translationModeDeep'), value: 'deep' },
+]);
 
 // 保存期间不能禁用步进器：禁用会让按钮收不到 mouseup，PrimeVue 的长按连增计时器不会停止
 async function setMaxConcurrent(value: number | null) {
@@ -103,6 +128,20 @@ async function setShowDeskPet(value: boolean) {
     toast.add({
       severity: 'error',
       summary: t('settings.deskPet.saveFailed'),
+      detail: String(error),
+      life: 5000,
+    });
+  }
+}
+
+async function setTranslationMode(value: unknown) {
+  if (!isTranslationWorkflowMode(value) || value === settings.translationWorkflowMode) return;
+  try {
+    await settings.setTranslationWorkflowMode(value);
+  } catch (error) {
+    toast.add({
+      severity: 'error',
+      summary: t('settings.general.translationModeSaveFailed'),
       detail: String(error),
       life: 5000,
     });

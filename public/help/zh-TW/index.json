@@ -28,6 +28,15 @@
   {
     "category": "使用指南",
     "categoryId": "guides",
+    "description": "常見問題：翻譯速度與第 1 章規劃耗時、快速/深度模式切換、Gemini Flash 思考等級、資料儲存與問題回報",
+    "file": "faq.md",
+    "id": "faq",
+    "path": "help/zh-TW",
+    "title": "常見問題（FAQ）"
+  },
+  {
+    "category": "使用指南",
+    "categoryId": "guides",
     "description": "連接 Claude Code、Pi、Antigravity 與瀏覽器 WebMCP，使用外部 Agent 額度操控書庫與翻譯小說",
     "file": "agent-mcp-guide.md",
     "id": "agent-mcp-guide",

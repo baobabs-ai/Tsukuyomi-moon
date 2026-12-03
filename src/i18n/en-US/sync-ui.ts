@@ -225,6 +225,8 @@ export default {
       dbReadyDetail: 'Data can be loaded normally now.',
     },
     settings: {
+      gistCollapseTitle: 'Bring your own backup (GitHub Gist)',
+      gistCollapseHint: 'Optional power-user sync to your own private GitHub Gist',
       loadRevisionsError: 'An error occurred while loading revision history',
       loadRevisionError: 'An error occurred while loading revision details',
       restoreUnknown: 'An unknown error occurred while restoring',

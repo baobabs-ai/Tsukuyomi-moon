@@ -1,4 +1,5 @@
 import type { ExecutionLanguages } from 'src/models/locale';
+import type { TranslationWorkflowMode } from 'src/models/settings';
 import type { AIModel } from 'src/services/ai/types/ai-model';
 import type { TextGenerationStreamCallback, AITool } from 'src/services/ai/types/ai-service';
 import type { Paragraph, ScoreBreakdown } from 'src/models/novel';
@@ -78,6 +79,10 @@ export interface TranslationServiceOptions {
    * 章节全量段落（包含空段落），用于构建正确的原始索引映射
    */
   allChapterParagraphs?: Paragraph[];
+  /**
+   * 翻译工作流模式覆盖（未指定时读取全局设置）
+   */
+  workflowMode?: TranslationWorkflowMode;
 }
 
 /**
@@ -154,6 +159,7 @@ export class TranslationService {
       skipAskUser: boolean;
       isFirstChunk: boolean;
       enableOriginalTextValidation: boolean;
+      fastMode?: boolean;
     }) => {
       return buildTranslationSystemPrompt({
         languages: params.languages,
@@ -166,6 +172,7 @@ export class TranslationService {
         skipAskUser: params.skipAskUser,
         includeChapterTitle: params.isFirstChunk,
         enableOriginalTextValidation: params.enableOriginalTextValidation,
+        ...(params.fastMode ? { fastMode: true } : {}),
       });
     };
 

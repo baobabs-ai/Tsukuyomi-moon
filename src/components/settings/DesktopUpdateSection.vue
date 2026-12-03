@@ -27,7 +27,7 @@
         @click="check"
       />
       <a
-        href="https://github.com/rozx/Tsukuyomi/releases/latest"
+        :href="PROJECT_RELEASES_URL"
         target="_blank"
         rel="noopener noreferrer"
         >{{ t('settingsUi.update.releases') }}</a
@@ -39,6 +39,7 @@
 <script setup lang="ts">
 import Button from 'primevue/button';
 import { useDesktopUpdates } from 'src/composables/useDesktopUpdates';
+import { PROJECT_RELEASES_URL } from 'src/utils/project-links';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
