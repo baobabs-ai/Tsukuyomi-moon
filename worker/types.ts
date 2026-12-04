@@ -65,8 +65,12 @@ export interface WorkerEnv {
   /** Optional Google OAuth 2.0 credentials (auto-enables Google sign-in when both are set) */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  /** Optional storage quota override in bytes (defaults to 250 MiB per user) */
+  /** Optional storage quota override in bytes (applies across plans when set; used in tests) */
   MAX_USER_STORAGE_BYTES?: string;
+  /** Optional free-tier storage quota override in bytes (defaults to 50 MiB) */
+  FREE_STORAGE_QUOTA_BYTES?: string;
+  /** Comma-separated allowlist of admin emails (Cloudflare Worker secret; never commit to Git) */
+  ADMIN_EMAILS?: string;
   /** Optional Google OAuth endpoints override for testing */
   GOOGLE_TOKEN_ENDPOINT?: string;
   GOOGLE_USERINFO_ENDPOINT?: string;
@@ -78,6 +82,7 @@ export interface PublicUser {
   displayName: string;
   plan: string;
   createdAt: number;
+  isAdmin: boolean;
 }
 
 export interface AuthProviders {

@@ -120,6 +120,7 @@ export function useMainLayoutShell() {
       oauth_expired: 'authUi.errors.oauthExpired',
       oauth_failed: 'authUi.errors.oauthFailed',
       oauth_account_exists: 'authUi.errors.oauthAccountExists',
+      oauth_account_disabled: 'authUi.errors.accountDisabled',
     };
     const key = keyMap[authError] ?? 'authUi.errors.oauthFailed';
     toast.add({

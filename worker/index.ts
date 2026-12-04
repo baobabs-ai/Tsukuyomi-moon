@@ -1,3 +1,4 @@
+import { handleAdminRoute } from './admin';
 import { authenticateRequest, handleAuthRoute } from './auth';
 import { assertSameOrigin, errorResponse, jsonResponse } from './http';
 import { runScheduledMaintenance } from './maintenance';
@@ -24,6 +25,15 @@ async function handleApiRequest(request: Request, url: URL, env: WorkerEnv): Pro
     }
     const syncResponse = await handleSyncRoute(request, url, env, user);
     return syncResponse ?? errorResponse(404, 'NOT_FOUND', 'Sync endpoint not found.');
+  }
+
+  if (url.pathname.startsWith('/api/admin/')) {
+    const user = await authenticateRequest(request, env);
+    if (!user) {
+      return errorResponse(401, 'UNAUTHORIZED', 'Authentication required.');
+    }
+    const adminResponse = await handleAdminRoute(request, url, env, user);
+    return adminResponse ?? errorResponse(404, 'NOT_FOUND', 'Admin endpoint not found.');
   }
 
   return errorResponse(404, 'NOT_FOUND', 'API endpoint not found.');

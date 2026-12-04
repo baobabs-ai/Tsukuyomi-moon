@@ -19,6 +19,7 @@ import RestoreDeletedItemsDialog from 'src/components/dialogs/RestoreDeletedItem
 import SyncRevisionCard from 'src/components/settings/SyncRevisionCard.vue';
 import SyncCleanupPanel from 'src/components/settings/SyncCleanupPanel.vue';
 import CloudSyncSection from 'src/components/settings/CloudSyncSection.vue';
+import LocalStorageUsageSection from 'src/components/settings/LocalStorageUsageSection.vue';
 import SettingsPanel from 'src/components/settings/form/SettingsPanel.vue';
 import SettingsSection from 'src/components/settings/form/SettingsSection.vue';
 import SettingsField from 'src/components/settings/form/SettingsField.vue';
@@ -966,6 +967,7 @@ watch(
 <template>
   <SettingsPanel>
     <CloudSyncSection />
+    <LocalStorageUsageSection />
 
     <div class="gist-collapse-bar">
       <button

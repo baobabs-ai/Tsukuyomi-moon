@@ -33,6 +33,8 @@ const DUMMY_PASSWORD_HASH = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+const ACTIVITY_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
+
 interface UserRow {
   id: string;
   email: string;
@@ -43,6 +45,7 @@ interface UserRow {
   google_sub: string | null;
   plan: string;
   created_at: number;
+  disabled_at: number | null;
 }
 
 interface SessionUserRow extends UserRow {
@@ -75,13 +78,37 @@ function timingSafeEqualString(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function toPublicUser(row: UserRow): PublicUser {
+function isAdminEmail(email: string, rawAdminEmails: string | undefined): boolean {
+  if (!rawAdminEmails) return false;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  const allowed = rawAdminEmails
+    .split(/[,;\n]/)
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return allowed.includes(normalized);
+}
+
+/** Updates `users.last_active_at` at most once per hour to avoid D1 write amplification. */
+export async function touchUserActivity(
+  db: D1Database,
+  userId: string,
+  now = Date.now(),
+): Promise<void> {
+  await db
+    .prepare('UPDATE users SET last_active_at = ?1 WHERE id = ?2 AND last_active_at <= ?3')
+    .bind(now, userId, now - ACTIVITY_TOUCH_INTERVAL_MS)
+    .run();
+}
+
+function toPublicUser(row: UserRow, env: WorkerEnv): PublicUser {
   return {
     id: row.id,
     email: row.email,
     displayName: row.display_name,
     plan: row.plan,
     createdAt: row.created_at,
+    isAdmin: isAdminEmail(row.email, env.ADMIN_EMAILS),
   };
 }
 
@@ -165,7 +192,7 @@ export async function authenticateRequest(
   const now = Date.now();
   const row = await env.DB.prepare(
     `SELECT u.id, u.email, u.email_normalized, u.display_name, u.password_hash, u.password_salt,
-            u.google_sub, u.plan, u.created_at, s.expires_at, s.last_seen_at
+            u.google_sub, u.plan, u.created_at, u.disabled_at, s.expires_at, s.last_seen_at
      FROM sessions s
      INNER JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`,
@@ -174,6 +201,10 @@ export async function authenticateRequest(
     .first<SessionUserRow>();
 
   if (!row) return null;
+  if (row.disabled_at !== null) {
+    await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
+    return null;
+  }
   if (row.expires_at <= now) {
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
     return null;
@@ -184,9 +215,10 @@ export async function authenticateRequest(
     await env.DB.prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?')
       .bind(now, newExpires, tokenHash)
       .run();
+    await touchUserActivity(env.DB, row.id, now);
   }
 
-  return toPublicUser(row);
+  return toPublicUser(row, env);
 }
 
 async function handleMe(request: Request, env: WorkerEnv): Promise<Response> {
@@ -235,10 +267,10 @@ async function handleRegister(request: Request, env: WorkerEnv): Promise<Respons
   const displayName = sanitizeDisplayName(parsed.data.displayName, emailInfo.email);
 
   const inserted = await env.DB.prepare(
-    `INSERT OR IGNORE INTO users (id, email, email_normalized, display_name, password_hash, password_salt, plan, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'free', ?, ?)`,
+    `INSERT OR IGNORE INTO users (id, email, email_normalized, display_name, password_hash, password_salt, plan, created_at, updated_at, last_active_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'free', ?, ?, ?)`,
   )
-    .bind(userId, emailInfo.email, emailInfo.normalized, displayName, hash, salt, now, now)
+    .bind(userId, emailInfo.email, emailInfo.normalized, displayName, hash, salt, now, now, now)
     .run();
   if ((inserted.meta?.changes ?? 0) === 0) {
     return errorResponse(409, 'EMAIL_EXISTS', 'An account with this email already exists.');
@@ -251,6 +283,7 @@ async function handleRegister(request: Request, env: WorkerEnv): Promise<Respons
     displayName,
     plan: 'free',
     createdAt: now,
+    isAdmin: isAdminEmail(emailInfo.email, env.ADMIN_EMAILS),
   };
 
   return jsonResponse(
@@ -282,7 +315,7 @@ async function handleLogin(request: Request, env: WorkerEnv): Promise<Response> 
   }
 
   const row = await env.DB.prepare(
-    `SELECT id, email, email_normalized, display_name, password_hash, password_salt, google_sub, plan, created_at
+    `SELECT id, email, email_normalized, display_name, password_hash, password_salt, google_sub, plan, created_at, disabled_at
      FROM users WHERE email_normalized = ?`,
   )
     .bind(emailInfo.normalized)
@@ -297,10 +330,14 @@ async function handleLogin(request: Request, env: WorkerEnv): Promise<Response> 
   if (!row || !hasPassword || !valid) {
     return errorResponse(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
   }
+  if (row.disabled_at !== null) {
+    return errorResponse(403, 'ACCOUNT_DISABLED', 'This account has been disabled.');
+  }
 
+  await touchUserActivity(env.DB, row.id);
   const token = await createSession(env.DB, row.id, request.headers.get('user-agent'));
   return jsonResponse(
-    { user: toPublicUser(row), providers: getAuthProviders(env) },
+    { user: toPublicUser(row, env), providers: getAuthProviders(env) },
     200,
     { 'Set-Cookie': buildSessionCookie(token, isSecureRequest(request), SESSION_TTL_SECONDS) },
   );
@@ -418,23 +455,27 @@ async function exchangeGoogleCode(
 async function resolveGoogleUser(
   db: D1Database,
   profile: { sub: string; email: string; name?: string },
-): Promise<{ userId: string } | { error: 'account_exists' }> {
+): Promise<{ userId: string } | { error: 'account_exists' | 'account_disabled' }> {
   const normalized = profile.email.trim().toLowerCase();
   const bySub = await db
-    .prepare('SELECT id FROM users WHERE google_sub = ?')
+    .prepare('SELECT id, disabled_at FROM users WHERE google_sub = ?')
     .bind(profile.sub)
-    .first<{ id: string }>();
-  if (bySub) return { userId: bySub.id };
+    .first<{ id: string; disabled_at: number | null }>();
+  if (bySub) {
+    if (bySub.disabled_at !== null) return { error: 'account_disabled' };
+    await touchUserActivity(db, bySub.id);
+    return { userId: bySub.id };
+  }
 
   const now = Date.now();
   const userId = crypto.randomUUID();
   const displayName = sanitizeDisplayName(profile.name, profile.email);
   const inserted = await db
     .prepare(
-      `INSERT OR IGNORE INTO users (id, email, email_normalized, display_name, google_sub, plan, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'free', ?, ?)`,
+      `INSERT OR IGNORE INTO users (id, email, email_normalized, display_name, google_sub, plan, created_at, updated_at, last_active_at)
+       VALUES (?, ?, ?, ?, ?, 'free', ?, ?, ?)`,
     )
-    .bind(userId, profile.email.trim(), normalized, displayName, profile.sub, now, now)
+    .bind(userId, profile.email.trim(), normalized, displayName, profile.sub, now, now, now)
     .run();
   return (inserted.meta?.changes ?? 0) > 0 ? { userId } : { error: 'account_exists' };
 }
@@ -507,7 +548,7 @@ async function handleGoogleCallback(request: Request, url: URL, env: WorkerEnv):
 
   const resolved = await resolveGoogleUser(env.DB, profile);
   if ('error' in resolved) {
-    return oauthErrorRedirect(request, url, 'oauth_account_exists');
+    return oauthErrorRedirect(request, url, `oauth_${resolved.error}`);
   }
   const token = await createSession(env.DB, resolved.userId, request.headers.get('user-agent'));
   const target = stored.redirect_to.startsWith('/') && !stored.redirect_to.startsWith('//')
@@ -522,6 +563,7 @@ async function handleGoogleCallback(request: Request, url: URL, env: WorkerEnv):
   headers.append('Set-Cookie', clearOAuthBindingCookie(request));
   return new Response(null, { status: 302, headers });
 }
+
 export async function handleAuthRoute(
   request: Request,
   url: URL,

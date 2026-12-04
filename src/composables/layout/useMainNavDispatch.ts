@@ -9,7 +9,8 @@ export type MainNavTarget =
   | 'ai'
   | 'mcp'
   | 'help'
-  | 'settings';
+  | 'settings'
+  | 'admin';
 
 /**
  * MobileTabBar / TabletNavRail 共享的导航分派逻辑。
@@ -58,6 +59,7 @@ export function useMainNavDispatch() {
     mcp: { path: '/mcp', match: (p) => p === '/mcp' || p.startsWith('/mcp/') },
     help: { path: '/help', match: (p) => p.startsWith('/help') },
     settings: { path: '/settings', match: (p) => p.startsWith('/settings') },
+    admin: { path: '/admin', match: (p) => p === '/admin' || p.startsWith('/admin/') },
   };
 
   const dispatch = (id: MainNavTarget) => {
