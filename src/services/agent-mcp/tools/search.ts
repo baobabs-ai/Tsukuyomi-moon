@@ -331,7 +331,7 @@ async function executeSearchChapters(args: Record<string, unknown>, ctx: AgentMc
         )
       : agentMcpError(
           'EMBEDDING_DISABLED',
-          'Semantic chapter search needs local embedding, which is turned off in Tsukuyomi settings (or unavailable on this device). Ask the user to enable it, or use search_paragraphs with keywords instead.',
+          'Semantic chapter search needs local embedding, which is turned off in Salted Fish Translator settings (or unavailable on this device). Ask the user to enable it, or use search_paragraphs with keywords instead.',
         );
   }
 
@@ -496,7 +496,7 @@ export const agentMcpSearchTools: AgentMcpToolSpec[] = [
     name: 'search_chapters',
     description: withBuiltinGuidance(
       'search_chapters',
-      'Find the chapters most relevant to a natural-language question (semantic + keyword ranking), e.g. "the chapter where they first reach the tower". Requires local embedding to be enabled in Tsukuyomi; otherwise use search_paragraphs.',
+      'Find the chapters most relevant to a natural-language question (semantic + keyword ranking), e.g. "the chapter where they first reach the tower". Requires local embedding to be enabled in Salted Fish Translator; otherwise use search_paragraphs.',
     ),
     category: 'library',
     permission: 'read_only',

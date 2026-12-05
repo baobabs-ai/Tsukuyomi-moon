@@ -45,7 +45,7 @@ A new book takes the interface language as its target when actually created. Cha
 
 ### Desk companion {#settings-guide-desk-pet}
 
-**Show Tsukuyomi desk companion** (on by default, desktop only): while the task center or assistant panel is closed, Tsukuyomi in the bottom-right corner shows translation and assistant progress; click it to open the assistant panel. Turning it off hides the companion and its bubble right away. See [System bar and navigation · Desk companion](/help/toolbar-guide#toolbar-guide-desk-pet).
+**Show Salted Fish desk companion** (on by default, desktop only): while the task center or assistant panel is closed, Salted Fish in the bottom-right corner shows translation and assistant progress; click it to open the assistant panel. Turning it off hides the companion and its bubble right away. See [System bar and navigation · Desk companion](/help/toolbar-guide#toolbar-guide-desk-pet).
 
 ## 1) 🤖 AI models {#settings-guide-section-4}
 

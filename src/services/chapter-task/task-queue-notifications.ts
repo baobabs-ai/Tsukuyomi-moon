@@ -5,7 +5,7 @@ import type { AppLocale } from 'src/models/locale';
 import type { TaskQueueItem, TaskQueueKind } from 'src/models/task-queue';
 import type { ChapterTaskRunResult } from 'src/services/chapter-task/chapter-task-executor';
 import { translateText } from 'src/i18n/translate';
-import { localizedErrorMessage } from 'src/utils/localized-error';
+import { presentTaskError, serializeTaskError } from './task-error-presentation';
 
 /**
  * 批量任务（翻译 / 润色 / 校对全章）完成后的详情文案：「成功处理 N 个段落」，
@@ -22,7 +22,8 @@ function bulkTaskCompletionDetail(
   if (actionList.length === 0) return detail;
   const { terms, characters } = countUniqueActions(actionList);
   const parts: string[] = [];
-  if (terms > 0) parts.push(translateText(locale, 'bookUi.chapterTask.termActions', { count: terms }));
+  if (terms > 0)
+    parts.push(translateText(locale, 'bookUi.chapterTask.termActions', { count: terms }));
   if (characters > 0)
     parts.push(translateText(locale, 'bookUi.chapterTask.characterActions', { count: characters }));
   if (parts.length === 0) return detail;
@@ -63,7 +64,7 @@ export function failureToast(
   return {
     severity: 'error',
     summary: translateText(locale, `bookUi.chapterTask.${item.kind}Failed`),
-    detail: localizedErrorMessage(error, locale, 'bookUi.chapterTask.unknownError'),
+    detail: presentTaskError(item.error ?? serializeTaskError(error), locale).summary,
     life: 5000,
   };
 }

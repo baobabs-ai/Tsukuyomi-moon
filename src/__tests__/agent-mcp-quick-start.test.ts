@@ -49,7 +49,7 @@ const workflowSteps = (id: AgentWorkflowId) => renderWorkflowSteps(id, 'zh-CN').
 describe('buildAgentQuickStartGuide', () => {
   it('是一份快速上手指南，开头让 Agent 替用户完成首次设置：建项目文件夹、配置 MCP、把指南存为 AGENTS.md', () => {
     const guide = desktopGuide();
-    expect(guide).toMatch(/^# Tsukuyomi 快速上手指南/);
+    expect(guide).toMatch(/^# 咸鱼翻译快速上手指南/);
     // 首次设置是第一节，且是给 Agent 执行的编号步骤
     const setup = guide.slice(guide.indexOf('## 首次设置'), guide.indexOf('## 数据模型'));
     expect(setup).toMatch(/^1\. .*项目文件夹/m);
@@ -105,8 +105,8 @@ describe('buildAgentQuickStartGuide', () => {
   it('保存下来的指南不带「首次设置」一节，也就不带连接命令与访问令牌', () => {
     for (const channel of ['desktop-mcp', 'webmcp'] as const) {
       const saved = savedGuide('zh-CN', channel);
-      expect(saved).toMatch(/^# Tsukuyomi 快速上手指南/);
-      expect(saved).toMatch(/^本指南对应 Tsukuyomi /m);
+      expect(saved).toMatch(/^# 咸鱼翻译快速上手指南/);
+      expect(saved).toMatch(/^本指南对应咸鱼翻译 /m);
       expect(saved).not.toContain('## 首次设置');
       expect(saved).not.toContain('claude mcp add');
       expect(saved).not.toContain('Authorization: Bearer');
@@ -311,7 +311,7 @@ describe('buildAgentQuickStartGuide', () => {
     expect(webGuide('zh-TW')).toMatch(/按需載入/);
     expect(webGuide('zh-TW')).toMatch(/不必停留在「外部 Agent」頁面/);
     expect(webGuide('en-US')).toMatch(/on demand/);
-    expect(webGuide('en-US')).toMatch(/any Tsukuyomi page/);
+    expect(webGuide('en-US')).toMatch(/any Salted Fish Translator page/);
     // 桌面通道不经中继，不需要这些说明
     expect(desktopGuide()).not.toMatch(/按需加载/);
   });
@@ -411,7 +411,7 @@ describe('buildAgentQuickStartGuide', () => {
       expect(desktopGuide(locale)).toContain('get_translation_chunk');
       expect(desktopGuide(locale)).toContain('AGENTS.md');
     }
-    expect(desktopGuide('en-US')).toMatch(/^# Tsukuyomi quick start guide/);
+    expect(desktopGuide('en-US')).toMatch(/^# Salted Fish Translator quick start guide/);
     expect(desktopGuide('en-US')).toMatch(/First-time setup/i);
   });
 

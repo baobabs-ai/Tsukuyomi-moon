@@ -126,11 +126,11 @@
   },
   {
     "id": "chat-assistant-guide",
-    "title": "月詠 · 聊天助手",
+    "title": "咸鱼助手 · 聊天助手",
     "file": "chat-assistant-guide.md",
     "path": "help/zh-CN",
     "category": "使用指南",
-    "description": "月詠人格、聊天助手功能详解、使用技巧、译文纯净度保证",
+    "description": "咸鱼助手人格、聊天助手功能详解、使用技巧、译文纯净度保证",
     "categoryId": "guides",
     "sectionAliases": {
       "月詠-聊天助手使用指南": "chat-assistant-guide-section-1",
@@ -193,7 +193,7 @@
     "file": "toolbar-guide.md",
     "path": "help/zh-CN",
     "category": "使用指南",
-    "description": "桌面 sysbar + 左栏图标轨道、平板 / 移动端紧凑 sysbar、任务中心（含后台向量化）/ 同步 / 月詠助手 / 消息历史入口完整说明",
+    "description": "桌面 sysbar + 左栏图标轨道、平板 / 移动端紧凑 sysbar、任务中心（含后台向量化）/ 同步 / 咸鱼助手助手 / 消息历史入口完整说明",
     "categoryId": "guides",
     "sectionAliases": {
       "系统栏与导航": "toolbar-guide-section-1",

@@ -16,6 +16,7 @@ export default {
     reportIssue: 'Report an issue',
     reportIssueHint:
       'Describe the problem, the steps to reproduce it, and what you expected. Screenshots help.',
+    mermaidAlt: 'The Salted Fish Mermaid sitting in a seashell',
     assistant: 'Salted Fish',
     assistantLabel: 'Salted Fish AI assistant',
     favoriteBooks: 'Favorite books',

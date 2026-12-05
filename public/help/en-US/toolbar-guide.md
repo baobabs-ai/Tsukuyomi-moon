@@ -1,8 +1,8 @@
 # 🛠️ System Bar and Navigation {#toolbar-guide-section-1}
 
-Tsukuyomi adapts its system bar to each device while keeping the same core functions: **navigation, task center, sync, the Tsukuyomi assistant, and notifications**.
+Salted Fish adapts its system bar to each device while keeping the same core functions: **navigation, task center, sync, the Salted Fish assistant, and notifications**.
 
-> Since v0.12.1, desktop uses a workspace with a left icon rail. Tablet/mobile retain compact status chips. Chapter task progress is shown in the "Tasks" task center in the top bar; the former right-panel "Translation progress" entry and the "AI thinking" entry are merged into it. The desktop right icon rail and the right-side rails on the tablet Books and book-details pages have been removed: the Tsukuyomi assistant opens from the top system bar, and embedding progress and actions are now in the task center's "Background · Embeddings" section.
+> Since v0.12.1, desktop uses a workspace with a left icon rail. Tablet/mobile retain compact status chips. Chapter task progress is shown in the "Tasks" task center in the top bar; the former right-panel "Translation progress" entry and the "AI thinking" entry are merged into it. The desktop right icon rail and the right-side rails on the tablet Books and book-details pages have been removed: the Salted Fish assistant opens from the top system bar, and embedding progress and actions are now in the task center's "Background · Embeddings" section.
 
 ---
 
@@ -12,10 +12,10 @@ Web desktop and Electron's forced desktop layout have four areas:
 
 ```
 +------------------------------------------------------------------+
-|  Sysbar (AppHeader): brand | Tasks | Sync || Tsukuyomi | Notify  |
+|  Sysbar (AppHeader): brand | Tasks | Sync || Salted Fish | Notify  |
 +--------+------------------------------------------+--------------+
 |        |                                          |              |
-| Left   |          Workspace (route content)       | Tsukuyomi    |
+| Left   |          Workspace (route content)       | Salted Fish    |
 | rail   |                                          | (when open)  |
 |        |                                          |              |
 +--------+------------------------------------------+--------------+
@@ -23,7 +23,7 @@ Web desktop and Electron's forced desktop layout have four areas:
 +------------------------------------------------------------------+
 ```
 
-The Tsukuyomi assistant panel on the right appears only while it is open; when it is closed, the workspace extends to the right edge of the window.
+The Salted Fish assistant panel on the right appears only while it is open; when it is closed, the workspace extends to the right edge of the window.
 
 ### 1) Top system bar (`AppHeader`) {#toolbar-guide-section-3}
 
@@ -50,7 +50,7 @@ From left to right:
 
 Click to open the "Sync status" panel: "Last synced", "Next sync", the "Pending changes" list, and "Remote data" counts (books / AI models). While syncing, it shows an "Overall progress" percentage and bar; the percentage never goes backwards. The current stage appears under the bar: "Preparing local data" / "Downloading" / "Uploading" / "Applying" / "Merging" / "Saving sync state". The bottom of the panel has a "Sync" button; turning on "Force push local data to remote (replace remote)" changes it to "Force push to remote". The button is unavailable when Gist sync is disabled, a sync is running, or deleted items are being restored.
 
-- **Tsukuyomi**: 💬, after the divider. Click to open or close the Tsukuyomi assistant panel on the right; the button is highlighted while the panel is open. On the AI import page, the import assistant chat is always shown, so the button stays highlighted and clicking it does not close the chat.
+- **Salted Fish**: 💬, after the divider. Click to open or close the Salted Fish assistant panel on the right; the button is highlighted while the panel is open. On the AI import page, the import assistant chat is always shown, so the button stays highlighted and clicking it does not close the chat.
 - **Message history**: 🔔 opens previous notifications. Unread counts above 99 show `99+`. Filter by error/warning/success/info, delete one or all messages, and undo supported actions.
 
 When the window is narrow (Electron has no minimum window width), the system bar drops text in order: first the brand subtitle, then the sync countdown, and finally the button labels, leaving only icons (the task center shows just the running / queued counts). It never overflows horizontally.
@@ -77,9 +77,9 @@ Bottom navigation:
 
 ### 3) Right assistant panel (`AppRightPanelDesktop`) {#toolbar-guide-section-5}
 
-There is no longer a permanent icon rail on the right. Click the "Tsukuyomi" button in the top system bar to open the assistant panel: it docks on the right and narrows the workspace instead of covering content, and you can drag its left edge to resize it. The panel's close button, or clicking "Tsukuyomi" again, closes it; once closed, it takes up no width on the right.
+There is no longer a permanent icon rail on the right. Click the "Salted Fish" button in the top system bar to open the assistant panel: it docks on the right and narrows the workspace instead of covering content, and you can drag its left edge to resize it. The panel's close button, or clicking "Salted Fish" again, closes it; once closed, it takes up no width on the right.
 
-- 💬 **Tsukuyomi**: chat sessions, messages, input, book/chapter/paragraph context, todos, and context usage.
+- 💬 **Salted Fish**: chat sessions, messages, input, book/chapter/paragraph context, todos, and context usage.
 - While the panel is closed, using "Copy source to assistant" or "Explain selected text" on a paragraph in the reader opens the panel automatically and fills in the input box.
 
 > On the AI import page (`/import`), the right side always shows the import assistant chat and cannot be closed.
@@ -97,16 +97,16 @@ Since v0.16.1, packaged desktop releases also show an update badge:
 
 See [Settings → About](/help/settings-guide).
 
-### 5) Tsukuyomi desk companion {#toolbar-guide-desk-pet}
+### 5) Salted Fish desk companion {#toolbar-guide-desk-pet}
 
-Desktop only (including Electron): a desk companion sits in the bottom-right corner of the page, shown with the existing Tsukuyomi avatar. While the task center or the assistant panel is closed, a speech bubble above the avatar shows the progress of translation, polishing, and proofreading tasks and of assistant replies. Everything comes from the tasks' own records, with no extra AI calls. Tablet and phone layouts don't show it.
+Desktop only (including Electron): a desk companion sits in the bottom-right corner of the page, shown with the Salted Fish Mermaid portrait. While the task center or the assistant panel is closed, a speech bubble above the avatar shows the progress of translation, polishing, and proofreading tasks and of assistant replies. Everything comes from the tasks' own records, with no extra AI calls. Tablet and phone layouts don't show it.
 
 - **Avatar states**: while tasks run, the ring turns light blue, breathes with a soft glow, and has a spinning arc; the avatar sways as it works, and the badge shows how many tasks are running. After a task ends and its summary hasn't been seen, the ring turns green, it hops every few seconds, and the badge shows ✓. If something failed, the ring turns red, it shakes its head, and the badge shows the failure count. When idle, it shrinks, dims, nods off, and lets out a "zzz"; hover over it to wake it up. With "reduce motion" turned on in your system, all animation stops and only the colors and badge remain.
-- **Click the avatar**: in any state, clicking the avatar opens the assistant panel on the right so you can talk to Tsukuyomi.
+- **Click the avatar**: in any state, clicking the avatar opens the assistant panel on the right so you can talk to Salted Fish.
 - **Bubble content**: a title line with the chapter title and paragraph progress (or "Assistant"), then the latest activity, labeled "Thinking" (the end of the reasoning text), "Tool" (a short line, with the tool name and status in small text), or "Output" (the end of the translation or reply).
 - **Collapse and expand**: click the arrow at the top-right of the bubble. Collapsed shows only the latest activity; expanded shows a log of the last 8 entries, with "Open task center" at the bottom and ‹ › to switch when several tasks are running. Your choice is remembered.
 - **Which task it follows**: the assistant (while its panel is closed) comes first, then the chapter you're reading, then other chapters. It switches only when the current task ends; a task you pick stays selected until it ends.
-- **Making way**: while the task center is open (or the pinned panel is expanded), chapter tasks aren't narrated. When Tsukuyomi is already on the right (the assistant panel is open, or you're on the import page), the companion hides, and comes back when you close the panel or leave the import page.
+- **Making way**: while the task center is open (or the pinned panel is expanded), chapter tasks aren't narrated. When Salted Fish is already on the right (the assistant panel is open, or you're on the import page), the companion hides, and comes back when you close the panel or leave the import page.
 - **Summaries**: when a chapter task ends, the bubble shows `"Chapter N" translated` or the done and failed counts; when an assistant reply finishes, it shows "Reply ready" and the start of the reply. Click the summary to open the task center (or the assistant panel), or "Dismiss" to close it. Dismissing a chapter summary also clears the task center chip's done notice, and opening the task center counts as seeing it.
 - **Idle**: with nothing running, it dozes in the corner; click it to open the assistant panel.
 
@@ -120,7 +120,7 @@ A compact system bar plus a left navigation rail. There is no vertical tool rail
 
 ```
 +------------------------------------------------------------------+
-|  TabletSysBar: [list] brand | Tasks | Sync || Tsukuyomi | Notify |
+|  TabletSysBar: [list] brand | Tasks | Sync || Salted Fish | Notify |
 +------+-----------------------------------------------------------+
 | Nav  |                                                           |
 | rail |                 Workspace (route content)                 |
@@ -131,13 +131,13 @@ A compact system bar plus a left navigation rail. There is no vertical tool rail
 ### System bar {#toolbar-guide-section-8}
 
 - **Left**: the book list toggle on the Books page or the contents toggle on book details (shown only on these two pages and taking no space elsewhere), followed by the brand and current version. In portrait, when space is tight, the brand text is truncated with an ellipsis.
-- **Right**: task center and sync chips, then, after a divider, Tsukuyomi and notifications, with the same behavior as desktop in a more compact form; Tsukuyomi shows only its icon. The sync chip shows "Sync", "Syncing", "N changes", or "Synced". The task center can also be pinned as a floating panel.
+- **Right**: task center and sync chips, then, after a divider, Salted Fish and notifications, with the same behavior as desktop in a more compact form; Salted Fish shows only its icon. The sync chip shows "Sync", "Syncing", "N changes", or "Synced". The task center can also be pinned as a floating panel.
 
 ### Navigation and assistant {#toolbar-guide-section-9}
 
 - **Left navigation rail** (`TabletNavRail`): the logo returns home; main entries are Home / Library / AI import / AI models / External Agent, with Report an issue / Help / Settings pinned at the bottom.
 - **List / contents toggle** ("Collapse book list" / "Expand book list", "Collapse contents" / "Expand contents"): at the far left of the top system bar. In portrait, the list or contents opens as an overlay; tap outside to close it, and the button switches back to its collapsed state. In landscape, opening it narrows the content area.
-- **Tsukuyomi**: available on every tablet page from the "Tsukuyomi" button in the top system bar. The panel slides in from the right; tap the mask or the button again to close it (the mask does not cover the top system bar). On the AI import page in landscape, the import assistant stays docked, so the button stays highlighted and does nothing; in portrait, the button opens and closes the import assistant, which slides in from the right.
+- **Salted Fish**: available on every tablet page from the "Salted Fish" button in the top system bar. The panel slides in from the right; tap the mask or the button again to close it (the mask does not cover the top system bar). On the AI import page in landscape, the import assistant stays docked, so the button stays highlighted and does nothing; in portrait, the button opens and closes the import assistant, which slides in from the right.
 
 ### Background embeddings (task center) {#toolbar-guide-section-10}
 
@@ -182,7 +182,7 @@ A minimal system bar, full-width content, and a bottom tab bar:
   - Notifications
   - **Help**, a mobile-specific chip opening `/help`
 
-> The main mobile navigation is the bottom tab bar: Home / Library / Tsukuyomi / AI models / Settings. Tsukuyomi opens as a bottom sheet; there is no left rail. Local embeddings (including semantic search in `query_chapter`) are gated by the device user agent and disabled on phones and other mobile devices to avoid WASM memory failures; a desktop browser narrowed to phone width is not affected.
+> The main mobile navigation is the bottom tab bar: Home / Library / Salted Fish / AI models / Settings. Salted Fish opens as a bottom sheet; there is no left rail. Local embeddings (including semantic search in `query_chapter`) are gated by the device user agent and disabled on phones and other mobile devices to avoid WASM memory failures; a desktop browser narrowed to phone width is not affected.
 
 ---
 
@@ -208,7 +208,7 @@ A: Removed in v0.12. AI uses `query_chapter` for source retrieval without pre-ge
 A: Embedding progress and actions are now in the "Background · Embeddings" section of the task center ("Tasks") in the top bar, which you can view from any page; backfilling, rebuilding, and test searches require opening the book first. Enable local embeddings under **Settings → Local embeddings** first; they cannot be enabled on mobile devices. See [Local embeddings](/help/local-embedding).
 
 **Q: Where did the right icon rail go?**
-A: It was removed. The Tsukuyomi assistant now opens from the "Tsukuyomi" button in the top system bar. On tablet, the book list toggle on the Books page and the contents toggle on book details moved to the far left of the top system bar.
+A: It was removed. The Salted Fish assistant now opens from the "Salted Fish" button in the top system bar. On tablet, the book list toggle on the Books page and the contents toggle on book details moved to the far left of the top system bar.
 
 **Q: Why does Syncing stay visible?**
 A: Check the Gist configuration, network, and token permissions. Open message history for the error.

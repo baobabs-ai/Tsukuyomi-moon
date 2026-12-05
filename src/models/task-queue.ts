@@ -1,3 +1,4 @@
+import type { MessageKey } from 'src/i18n/types';
 import type { AppLocale } from 'src/models/locale';
 
 /** 进入队列的章节任务类型（与 AIProcessingTask.type 中的章节级任务对应） */
@@ -17,6 +18,8 @@ export type TaskQueueWaitingReason = 'book-busy';
 export interface TaskQueueItemError {
   code: string;
   message: string;
+  messageKey?: MessageKey;
+  values?: Record<string, string | number>;
 }
 
 /**

@@ -95,7 +95,7 @@ const leading = () => document.querySelector<HTMLElement>('#tablet-sysbar-leadin
 const toggle = () => leading().querySelector<HTMLButtonElement>('button');
 const assistant = () =>
   document.querySelector<HTMLButtonElement>(
-    '.tsm-sysbar-tablet button[aria-label="月詠 AI 助手"]',
+    '.tsm-sysbar-tablet button[aria-label="咸鱼 AI 助手"]',
   )!;
 
 describe('平板顶部信息条：页面开关挂载点', () => {
@@ -144,10 +144,10 @@ describe('平板顶部信息条：页面开关挂载点', () => {
   });
 });
 
-describe('平板顶部信息条：月詠助手按钮', () => {
+describe('平板顶部信息条：咸鱼助手按钮', () => {
   it('位于分隔线之后、通知之前，点击开关助手并显示激活态', async () => {
     const { ui } = await mount('/');
-    // 任务 · 同步 | 月詠 · 通知
+    // 任务 · 同步 | 咸鱼 · 通知
     expect(assistant().previousElementSibling?.classList.contains('tst-sep')).toBe(true);
     const actions = [...document.querySelectorAll('.tst-actions > button')];
     const index = actions.indexOf(assistant());

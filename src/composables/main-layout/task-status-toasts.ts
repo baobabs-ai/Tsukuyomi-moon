@@ -1,9 +1,10 @@
+import { presentTaskError } from 'src/services/chapter-task/task-error-presentation';
 import { translateText } from 'src/i18n/translate';
 import type { AppLocale } from 'src/models/locale';
 import type { AIProcessingTask } from 'src/stores/ai-processing';
 import type { MessageKey } from 'src/i18n/types';
 
-/** AI 任务状态变化时弹出的 toast（固定文案按界面语言渲染，模型名与错误原文保持原样）。 */
+/** AI 任务状态变化时弹出的 toast（使用当前界面语言说明失败原因）。 */
 export interface TaskStatusToast {
   severity: 'error' | 'warn';
   summary: string;
@@ -34,7 +35,7 @@ export function taskErrorToast(task: AIProcessingTask, locale: AppLocale): TaskS
     detail: translateText(locale, 'appUi.taskToast.failedDetail', {
       model: task.modelName,
       type: taskTypeLabel(task.type, locale),
-      message: task.message || translateText(locale, 'appUi.taskToast.unknownError'),
+      message: presentTaskError(task.message ?? '', locale).summary,
     }),
     life: 5000,
   };

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="public/icons/android-chrome-192x192.png" width="112" height="112" alt="Tsukuyomi" />
+<img src="public/icons/android-chrome-192x192.png" width="112" height="112" alt="Salted Fish Mermaid" />
 
-# Tsukuyomi · 月詠
+# Salted Fish Translator
 
 **An AI workspace for importing, reading, and translating novels**
 
@@ -15,12 +15,12 @@ Bring your own API key. Your data stays on your own device.
 [![License](https://img.shields.io/badge/license-Apache_2.0-blue?style=flat-square)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/rozx/Tsukuyomi?style=flat-square)](https://github.com/rozx/Tsukuyomi/commits/main)
 
-[**Open the web app**](https://tsukuyomi.rozx.moe/) · [**Download for desktop**](https://github.com/rozx/Tsukuyomi/releases/latest) · [Documentation](#-documentation) · [Changelog](https://github.com/rozx/Tsukuyomi/releases) · [Report an issue](https://github.com/rozx/Tsukuyomi/issues)
+[**Open the web app**](https://app.saltedfishstories.com/) · [**Upstream desktop releases**](https://github.com/rozx/Tsukuyomi/releases/latest) · [Documentation](#-documentation) · [Changelog](https://github.com/rozx/Tsukuyomi/releases) · [Report an issue](https://github.com/baobabs-ai/Tsukuyomi-moon/issues)
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · **English**
 
-<a href="https://tsukuyomi.rozx.moe/">
-  <img src="public/screenshots/en-US/desktop-reader-chat.webp" alt="Tsukuyomi bilingual reader with the Tsukuyomi assistant" width="100%" />
+<a href="https://app.saltedfishstories.com/">
+  <img src="public/screenshots/en-US/desktop-reader-chat.webp" alt="Salted Fish Translator reader with the mermaid assistant" width="100%" />
 </a>
 
 </div>
@@ -33,7 +33,7 @@ Bring your own API key. Your data stays on your own device.
 
 ### 📥 AI import workspace
 
-Give it a novel URL or TXT, Markdown, HTML, or EPUB files, and Tsukuyomi inspects the sources, extracts the text, and organizes volumes and chapters. Nothing is written to your library until you confirm the import plan, and an import can be undone afterwards.
+Give it a novel URL or TXT, Markdown, HTML, or EPUB files, and Salted Fish inspects the sources, extracts the text, and organizes volumes and chapters. Nothing is written to your library until you confirm the import plan, and an import can be undone afterwards.
 
 </td>
 <td width="50%" valign="top">
@@ -63,7 +63,7 @@ Whole-chapter translation, polishing, and proofreading run through one global qu
 <tr>
 <td valign="top">
 
-### 💬 Tsukuyomi assistant
+### 💬 Salted Fish Mermaid assistant
 
 Ask questions about the book you are working on, and let the assistant maintain terms, characters, memories, and special instructions through its tools. For questions about the app itself, it looks up the built-in help.
 
@@ -106,9 +106,9 @@ The web app and the Windows, macOS, and Linux desktop builds share one codebase,
 
 ## 🚀 Quick start
 
-1. **Open the app**: use the [web app](https://tsukuyomi.rozx.moe/) or [download the desktop app](https://github.com/rozx/Tsukuyomi/releases/latest). No account is needed.
+1. **Open the app**: use the [web app](https://app.saltedfishstories.com/) or [download the upstream desktop app](https://github.com/rozx/Tsukuyomi/releases/latest). No account is needed.
 2. **Add a model**: open **AI models**, add a model with your API key, and choose the default models for translation, proofreading and polishing, and the assistant.
-3. **Import a novel**: open **AI import**, create a task, add a novel URL or files, click **Let Tsukuyomi organize**, review the draft volumes and chapters, then confirm the import.
+3. **Import a novel**: open **AI import**, create a task, add a novel URL or files, click **Let Salted Fish organize**, review the draft volumes and chapters, then confirm the import.
 4. **Translate**: open a chapter on the book page and click **Translate chapter**, or select several chapters in the table of contents to start them as a batch and follow progress in the task center.
 
 > [!TIP]
@@ -178,7 +178,7 @@ All of the documentation is available under **Help** inside the app, and on the 
 | Library         | [Home](public/help/en-US/library-guide.md) · [Books and website import](public/help/en-US/books-page-guide.md) · [AI import workspace](public/help/en-US/import-guide.md)                                                                  |
 | Translation     | [AI translation and the task center](public/help/en-US/book-details-translation.md) · [Editing](public/help/en-US/book-details-editing.md) · [Chapters](public/help/en-US/book-details-chapters.md)                                        |
 | Context         | [Glossary](public/help/en-US/book-details-terminology.md) · [Characters](public/help/en-US/book-details-characters.md) · [Memory](public/help/en-US/book-details-memory.md) · [On-device embeddings](public/help/en-US/local-embedding.md) |
-| Assistants      | [Tsukuyomi chat assistant](public/help/en-US/chat-assistant-guide.md) · [External agents and MCP](public/help/en-US/agent-mcp-guide.md)                                                                                                    |
+| Assistants      | [Salted Fish chat assistant](public/help/en-US/chat-assistant-guide.md) · [External agents and MCP](public/help/en-US/agent-mcp-guide.md)                                                                                                    |
 | Changelog       | [GitHub Releases](https://github.com/rozx/Tsukuyomi/releases) · [Past release notes (Chinese)](public/releaseNotes)                                                                                                                        |
 
 ## 🛠️ Development
@@ -186,8 +186,8 @@ All of the documentation is available under **Help** inside the app, and on the 
 Requires [Bun](https://bun.sh) and Node.js 22.22 or later (see `.nvmrc`).
 
 ```bash
-git clone https://github.com/rozx/Tsukuyomi.git
-cd Tsukuyomi
+git clone https://github.com/baobabs-ai/Tsukuyomi-moon.git
+cd Tsukuyomi-moon
 bun install
 bun run dev
 ```
@@ -246,5 +246,5 @@ Issues and pull requests are welcome, and so is feedback on translation quality 
 [Apache License 2.0](LICENSE)
 
 <div align="center">
-<sub>Tsukuyomi · every page turn as smooth as moonlight</sub>
+<sub>Salted Fish Stories · Built on <a href="https://github.com/rozx/Tsukuyomi">Tsukuyomi</a> (Apache-2.0)</sub>
 </div>

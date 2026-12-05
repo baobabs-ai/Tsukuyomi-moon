@@ -27,7 +27,7 @@ const sizePx = computed(() => `${props.size}px`);
       'assistant-avatar--pulse': props.pulse && props.glowing,
     }"
     role="img"
-    :aria-label="t('libraryUi.assistant')"
+    :aria-label="t('libraryUi.mermaidAlt')"
   />
 </template>
 

@@ -3,17 +3,17 @@ import { translateText } from 'src/i18n/translate';
 
 /**
  * 当模型没有正文只调用工具时使用的占位符。
- * 老对话历史里仍可能存在 `（调用工具）` / `(调用工具)`，过滤器需向后兼容。
+ * 过滤器也识别旧称呼和半角括号，已保存的对话仍能正常显示。
  * 该占位符写入发送给模型的对话历史（模型可见数据），保持简中单源。
  */
-export const TOOL_CALL_PLACEHOLDER = '（月詠施术中）';
+export const TOOL_CALL_PLACEHOLDER = '（调用工具）';
 
 /**
  * 需要从输出、计数、摘要输入中过滤掉的工具调用占位符变体集合。
  */
 export const TOOL_CALL_PLACEHOLDER_VARIANTS = [
   TOOL_CALL_PLACEHOLDER,
-  '（调用工具）',
+  '（月詠施术中）',
   '(调用工具)',
 ] as const;
 

@@ -63,7 +63,7 @@ export default {
       manualToggle: '手动添加 MCP',
       manualHint: '不使用指南、想自己在 Agent 客户端里添加时再展开。',
       webKeepOpen:
-        '使用期间请保持本页打开，并且只开一个 Tsukuyomi 标签页：工具来自这个标签页，关闭或刷新后 Agent 会暂时看不到它们；同时开着多个时，Agent 看到的工具名会带上标签页后缀。',
+        '使用期间请保持本页打开，并且只开一个咸鱼翻译标签页：工具来自这个标签页，关闭或刷新后 Agent 会暂时看不到它们；同时开着多个时，Agent 看到的工具名会带上标签页后缀。',
       webLegacyNative:
         '浏览器开着旧版的 WebMCP 实验开关，中继无法转发本页的工具。请打开 chrome://flags/#enable-webmcp-testing 把它关闭并重启浏览器，或把浏览器升级到最新版本。',
       webRelayFailed: 'WebMCP 运行时加载失败，请刷新页面后重试。',
@@ -81,7 +81,7 @@ export default {
       overviewSearch:
         '要知道一个词在全书哪些地方出现，用 search_paragraphs（可搜原文、译文，支持正则）或 count_occurrences（统计次数与章节分布），不要逐章读取；开启了本地嵌入时还可以用 search_chapters 按内容描述找章节。这些搜索以及 get_chapter_paragraphs、list_terms、list_characters、search_help_docs 的关键词默认都是精确匹配；记不清确切写法，或原文可能有错字、异写时，加上 fuzzy: true 做模糊匹配。长篇查最近的译法：search_paragraphs 加 order: "desc" 和 before_chapter_id。',
       overviewHelp:
-        '用户问 Tsukuyomi 怎么用、某个功能在哪里时，先用 search_help_docs 找到相关文档，再用 get_help_doc 读完全文后回答，不要凭印象回答。',
+        '用户问咸鱼翻译怎么用、某个功能在哪里时，先用 search_help_docs 找到相关文档，再用 get_help_doc 读完全文后回答，不要凭印象回答。',
       overviewWorkflows:
         '常用任务的完整流程就写在下面的「工作流」里；用得少的只列出名称，需要时用 get_workflow_guide 读取步骤。MCP 提示词 translate-chapter、polish-chapter、import-and-translate（prompts/get）给出的是同一份步骤，供用户直接发起任务。',
       overviewWorkflowsWeb:
@@ -90,10 +90,10 @@ export default {
       ruleNoRepeat:
         '同一段不要重复提交不同的译文；提交被拒绝时按返回的原因修正，只重提被拒绝的段落。',
       intro:
-        '这是小说翻译工具 Tsukuyomi 的使用说明。它通过 MCP 服务（服务名 tsukuyomi）提供工具：用这些工具直接读写用户的书库，结果写回应用，不要只输出在对话里。',
+        '这是小说翻译工具咸鱼翻译的使用说明。它通过 MCP 服务（服务名 tsukuyomi）提供工具：用这些工具直接读写用户的书库，结果写回应用，不要只输出在对话里。',
       introWeb:
-        '这是小说翻译工具 Tsukuyomi 的使用说明。它运行在用户的浏览器里，通过 webmcp-local-relay 这个本地中继提供工具：用这些工具直接读写用户的书库，结果写回应用，不要只输出在对话里。工具来自打开着的页面，页面被关闭或刷新时会暂时消失。',
-      versionNote: '本指南对应 Tsukuyomi {version}。',
+        '这是小说翻译工具咸鱼翻译的使用说明。它运行在用户的浏览器里，通过 webmcp-local-relay 这个本地中继提供工具：用这些工具直接读写用户的书库，结果写回应用，不要只输出在对话里。工具来自打开着的页面，页面被关闭或刷新时会暂时消失。',
+      versionNote: '本指南对应咸鱼翻译 {version}。',
       overviewVersion:
         'get_app_context 返回的 app_version 与本指南开头写的版本不同时，这份指南已经过期：调用 get_quick_start_guide 取得当前版本的指南，用它替换保存的 AGENTS.md，现有的 MCP 配置不用改。',
       conceptsTitle: '数据模型',
@@ -181,7 +181,7 @@ export default {
       wfRename5: '最后再用 count_occurrences 确认旧译名已经没有残留，并向用户汇报改了多少处。',
       translationRulesTitle: '翻译规则',
       translationRulesNote:
-        '下面的规则与 Tsukuyomi 内置翻译使用的是同一份，翻译时都要遵守。润色、校对另有专门的规则，随 polish-chapter 工作流给出。',
+        '下面的规则与咸鱼翻译内置翻译使用的是同一份，翻译时都要遵守。润色、校对另有专门的规则，随 polish-chapter 工作流给出。',
       rulesTitle: '规则',
       ruleWriteBack: '所有译文和设定都通过工具写回应用，不要只贴在对话里。',
       ruleConfirm:
@@ -200,8 +200,8 @@ export default {
         'UPDATE_SOURCE_MISSING、UPDATE_SOURCE_INVALID：这本书没有可用的更新来源，请用户在应用里设置或修复。',
       errOther: '其他错误：把工具返回的错误信息原样告诉用户，不要猜测原因后反复重试。',
       errRelay:
-        '看不到任何 Tsukuyomi 工具，或 webmcp_list_sources 返回 0 个来源：中继刚启动时页面要二十秒左右才接上，先稍等再试一次；仍然不行时请用户查看 Tsukuyomi「外部 Agent」页面第一步的中继状态。页面没开或 WebMCP 没开启时请用户开启；显示「本机有中继在运行，但本页还没有接上」时，说明中继的 --widget-origin 与页面地址不一致，按页面显示的地址更新 MCP 配置后重启客户端；显示「还没有找到本机中继」时，说明中继没有启动或端口被占用。',
-      title: 'Tsukuyomi 快速上手指南',
+        '看不到任何咸鱼翻译工具，或 webmcp_list_sources 返回 0 个来源：中继刚启动时页面要二十秒左右才接上，先稍等再试一次；仍然不行时请用户查看咸鱼翻译「外部 Agent」页面第一步的中继状态。页面没开或 WebMCP 没开启时请用户开启；显示「本机有中继在运行，但本页还没有接上」时，说明中继的 --widget-origin 与页面地址不一致，按页面显示的地址更新 MCP 配置后重启客户端；显示「还没有找到本机中继」时，说明中继没有启动或端口被占用。',
+      title: '咸鱼翻译快速上手指南',
       setupTitle: '首次设置（只需做一次）',
       setupIntro:
         '用户把这份指南交给你，是希望你替他把环境准备好。按顺序完成下面四步；如果当前文件夹里已经有这份指南，并且你能看到后面提到的工具，说明已经设置过，跳过这一节。',
@@ -216,13 +216,13 @@ export default {
       setupFinish:
         '**告诉用户接下来怎么做。** 说明项目文件夹的位置，并请他在这个文件夹里重启或重新加载你，让 MCP 生效。以后只要在这个文件夹里启动，就不用再粘贴这份指南。',
       setupPrereqDesktop:
-        '前提：用户已在 Tsukuyomi 桌面版的「外部 Agent」页面开启本地 MCP 服务。连不上时先请用户确认这一点。',
+        '前提：用户已在咸鱼翻译桌面版的「外部 Agent」页面开启本地 MCP 服务。连不上时先请用户确认这一点。',
       setupPrereqWeb:
-        '前提：用户已在浏览器里打开 Tsukuyomi，在「外部 Agent」页面开启 WebMCP，之后保持 Tsukuyomi 打开（不必停留在「外部 Agent」页面）；运行中继需要 Node.js 22 或更高版本。连不上时先请用户确认这几点。',
+        '前提：用户已在浏览器里打开咸鱼翻译，在「外部 Agent」页面开启 WebMCP，之后保持咸鱼翻译打开（不必停留在「外部 Agent」页面）；运行中继需要 Node.js 22 或更高版本。连不上时先请用户确认这几点。',
       setupTokenWarning:
         '注意：上面的命令和写入的 MCP 配置里包含访问令牌，不要把这个文件夹提交到公开仓库。',
       overviewRelay:
-        '先调用 webmcp_list_sources 确认 Tsukuyomi 页面已连接。有些客户端不直接列出 MCP 工具，而是按需加载：没看到 webmcp_ 开头的工具时，先按客户端的方式搜索或调用，不要直接认定没连上。如果在工具列表里看不到下面提到的工具，用 webmcp_list_tools 列出它们，再用 webmcp_call_tool 按名称调用。工具名带有类似 `_a1b2` 的后缀时，说明用户同时开着多个 Tsukuyomi 页面：请用户只保留一个，或者调用时使用带后缀的完整名称。',
+        '先调用 webmcp_list_sources 确认咸鱼翻译页面已连接。有些客户端不直接列出 MCP 工具，而是按需加载：没看到 webmcp_ 开头的工具时，先按客户端的方式搜索或调用，不要直接认定没连上。如果在工具列表里看不到下面提到的工具，用 webmcp_list_tools 列出它们，再用 webmcp_call_tool 按名称调用。工具名带有类似 `_a1b2` 的后缀时，说明用户同时开着多个咸鱼翻译页面：请用户只保留一个，或者调用时使用带后缀的完整名称。',
     },
     activity: {
       title: '调用活动',

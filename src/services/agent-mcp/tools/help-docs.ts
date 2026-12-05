@@ -21,7 +21,7 @@ export const agentMcpHelpTools: AgentMcpToolSpec[] = [
     name: 'search_help_docs',
     description: withBuiltinGuidance(
       'search_help_docs',
-      "Search the built-in Tsukuyomi user guide (in the user's UI language) by title, description and content; omit query to list every guide. Use this, then get_help_doc, whenever the user asks how to do something in Tsukuyomi instead of answering from memory.",
+      "Search the built-in Salted Fish Translator user guide (in the user's UI language) by title, description and content; omit query to list every guide. Use this, then get_help_doc, whenever the user asks how to do something in Salted Fish Translator instead of answering from memory.",
     ),
     category: 'context',
     permission: 'read_only',
@@ -56,7 +56,7 @@ export const agentMcpHelpTools: AgentMcpToolSpec[] = [
     name: 'get_help_doc',
     description: withBuiltinGuidance(
       'get_help_doc',
-      "Read one built-in Tsukuyomi user guide in full (Markdown, in the user's UI language). Get doc_id from search_help_docs.",
+      "Read one built-in Salted Fish Translator user guide in full (Markdown, in the user's UI language). Get doc_id from search_help_docs.",
     ),
     category: 'context',
     permission: 'read_only',

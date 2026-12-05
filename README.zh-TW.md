@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="public/icons/android-chrome-192x192.png" width="112" height="112" alt="Tsukuyomi 月詠" />
+<img src="public/icons/android-chrome-192x192.png" width="112" height="112" alt="鹹魚美人魚" />
 
-# Tsukuyomi · 月詠
+# Salted Fish Translator
 
 **面向小說的 AI 匯入、閱讀與翻譯工作台**
 
@@ -15,12 +15,12 @@
 [![License](https://img.shields.io/badge/license-Apache_2.0-blue?style=flat-square)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/rozx/Tsukuyomi?style=flat-square)](https://github.com/rozx/Tsukuyomi/commits/main)
 
-[**開啟網頁版**](https://tsukuyomi.rozx.moe/) · [**下載桌面版**](https://github.com/rozx/Tsukuyomi/releases/latest) · [使用文件](#-文件) · [更新紀錄](https://github.com/rozx/Tsukuyomi/releases) · [回報問題](https://github.com/rozx/Tsukuyomi/issues)
+[**開啟網頁版**](https://app.saltedfishstories.com/) · [**下載上游桌面版**](https://github.com/rozx/Tsukuyomi/releases/latest) · [使用文件](#-文件) · [更新紀錄](https://github.com/rozx/Tsukuyomi/releases) · [回報問題](https://github.com/baobabs-ai/Tsukuyomi-moon/issues)
 
 [简体中文](README.md) · **繁體中文** · [English](README.en-US.md)
 
-<a href="https://tsukuyomi.rozx.moe/">
-  <img src="public/screenshots/zh-TW/desktop-reader-chat.webp" alt="Tsukuyomi 的雙語閱讀器與月詠助手" width="100%" />
+<a href="https://app.saltedfishstories.com/">
+  <img src="public/screenshots/zh-TW/desktop-reader-chat.webp" alt="鹹魚翻譯的雙語閱讀器與鹹魚助手" width="100%" />
 </a>
 
 </div>
@@ -33,7 +33,7 @@
 
 ### 📥 AI 匯入工作台
 
-提供小說網址，或 TXT、Markdown、HTML、EPUB 檔案，月詠會檢查來源、擷取正文、整理卷章。確認匯入方案後才寫入書庫，匯入後還能復原。
+提供小說網址，或 TXT、Markdown、HTML、EPUB 檔案，鹹魚助手會檢查來源、擷取正文、整理卷章。確認匯入方案後才寫入書庫，匯入後還能復原。
 
 </td>
 <td width="50%" valign="top">
@@ -63,7 +63,7 @@
 <tr>
 <td valign="top">
 
-### 💬 月詠助手
+### 💬 鹹魚助手
 
 結合目前的書籍回答問題，並透過工具直接維護術語、角色、記憶和特殊指令。遇到軟體用法問題，它會查閱內建說明文件。
 
@@ -106,9 +106,9 @@
 
 ## 🚀 快速開始
 
-1. **開啟應用程式**：使用[網頁版](https://tsukuyomi.rozx.moe/)，或[下載桌面版](https://github.com/rozx/Tsukuyomi/releases/latest)。不需要註冊帳號。
+1. **開啟應用程式**：使用[網頁版](https://app.saltedfishstories.com/)，或[下載上游桌面版](https://github.com/rozx/Tsukuyomi/releases/latest)。不需要註冊帳號。
 2. **新增模型**：開啟「AI 列表」，填入 API Key 新增模型，並為翻譯、校對 / 潤飾和助手選擇預設模型。
-3. **匯入小說**：開啟「AI 匯入」新建任務，加入小說網址或檔案，點選「讓月詠開始整理」，檢查卷章草稿後確認匯入。
+3. **匯入小說**：開啟「AI 匯入」新建任務，加入小說網址或檔案，點選「讓鹹魚助手開始整理」，檢查卷章草稿後確認匯入。
 4. **開始翻譯**：在書籍詳情頁開啟章節，點選「翻譯本章」；也可以在目錄裡多選章節批次啟動，在任務中心查看進度。
 
 > [!TIP]
@@ -152,7 +152,7 @@
 <td width="25%"><img src="public/screenshots/zh-TW/mobile-index.webp" alt="手機首頁" /></td>
 <td width="25%"><img src="public/screenshots/zh-TW/mobile-library.webp" alt="手機書庫" /></td>
 <td width="25%"><img src="public/screenshots/zh-TW/mobile-reader.webp" alt="手機閱讀器" /></td>
-<td width="25%"><img src="public/screenshots/zh-TW/mobile-chat.webp" alt="手機月詠助手" /></td>
+<td width="25%"><img src="public/screenshots/zh-TW/mobile-chat.webp" alt="手機鹹魚助手" /></td>
 </tr>
 </table>
 
@@ -178,7 +178,7 @@
 | 書庫     | [主頁介紹](public/help/zh-TW/library-guide.md) · [書籍列表與網站匯入](public/help/zh-TW/books-page-guide.md) · [AI 匯入工作台](public/help/zh-TW/import-guide.md)                                                              |
 | 翻譯     | [AI 翻譯與任務中心](public/help/zh-TW/book-details-translation.md) · [內容編輯](public/help/zh-TW/book-details-editing.md) · [章節管理](public/help/zh-TW/book-details-chapters.md)                                            |
 | 上下文   | [術語管理](public/help/zh-TW/book-details-terminology.md) · [角色設定](public/help/zh-TW/book-details-characters.md) · [記憶管理](public/help/zh-TW/book-details-memory.md) · [本地嵌入](public/help/zh-TW/local-embedding.md) |
-| 助手     | [月詠 · 聊天助手](public/help/zh-TW/chat-assistant-guide.md) · [外部 Agent / MCP 接入](public/help/zh-TW/agent-mcp-guide.md)                                                                                                   |
+| 助手     | [鹹魚助手 · 聊天助手](public/help/zh-TW/chat-assistant-guide.md) · [外部 Agent / MCP 接入](public/help/zh-TW/agent-mcp-guide.md)                                                                                                   |
 | 更新紀錄 | [GitHub Releases](https://github.com/rozx/Tsukuyomi/releases) · [歷史發布說明（簡體中文）](public/releaseNotes)                                                                                                                |
 
 ## 🛠️ 開發
@@ -186,8 +186,8 @@
 需要 [Bun](https://bun.sh) 和 Node.js 22.22 以上（版本見 `.nvmrc`）。
 
 ```bash
-git clone https://github.com/rozx/Tsukuyomi.git
-cd Tsukuyomi
+git clone https://github.com/baobabs-ai/Tsukuyomi-moon.git
+cd Tsukuyomi-moon
 bun install
 bun run dev
 ```
@@ -246,5 +246,5 @@ bun run dev
 [Apache License 2.0](LICENSE)
 
 <div align="center">
-<sub>Tsukuyomi · 讓每一次翻頁都如月光般流暢</sub>
+<sub>鹹魚故事站 · 基於開源專案 <a href="https://github.com/rozx/Tsukuyomi">Tsukuyomi</a> (Apache-2.0)</sub>
 </div>

@@ -1,5 +1,15 @@
 export default {
   taskQueueUi: {
+    errors: {
+      missingKey: 'Add an API key for this model in AI Models, then retry.',
+      geminiMinute: 'Gemini reached its limit of {limit} requests per minute.',
+      geminiDay: 'Gemini reached its limit of {limit} requests per day.',
+      geminiQuota: 'Gemini reached its request quota.',
+      retryAfter: '{summary} Retry after {duration}.',
+      hoursMinutes: '{hours}h {minutes}m',
+      details: 'Error details',
+      longError: 'The AI provider returned an error. Open the task details for its response.',
+    },
     batch: {
       resultJoin: '; ',
       multiSelect: 'Select',

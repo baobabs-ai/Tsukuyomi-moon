@@ -15,7 +15,7 @@ const PROMPT_DESCRIPTORS: readonly AgentMcpPromptDescriptor[] = [
   {
     name: 'translate-chapter',
     description:
-      'Translate a novel chapter chunk-by-chunk using Tsukuyomi terms, character settings, memories, and batch writeback.',
+      'Translate a novel chapter chunk-by-chunk using Salted Fish Translator terms, character settings, memories, and batch writeback.',
     arguments: [
       { name: 'book_id', description: 'Target book ID (optional if a book is currently open).' },
       { name: 'chapter_id', description: 'Target chapter ID to translate.', required: true },
@@ -41,7 +41,7 @@ const PROMPT_DESCRIPTORS: readonly AgentMcpPromptDescriptor[] = [
   {
     name: 'import-and-translate',
     description:
-      'Import a novel from URL or local text into Tsukuyomi and immediately begin translating chapters.',
+      'Import a novel from URL or local text into Salted Fish Translator and immediately begin translating chapters.',
     arguments: [
       { name: 'source', description: 'Source URL, local file path, or book title to import.' },
       {
@@ -53,7 +53,7 @@ const PROMPT_DESCRIPTORS: readonly AgentMcpPromptDescriptor[] = [
 ];
 
 /** 模板后面附上的规则与站内翻译 / 润色 / 校对任务是同一份文字（见 task-rules.ts） */
-const RULES_HEADING = '翻译时必须遵守以下规则（与 Tsukuyomi 内置翻译相同）：';
+const RULES_HEADING = '翻译时必须遵守以下规则（与 Salted Fish Translator 内置翻译相同）：';
 
 export function listAgentMcpPrompts(): AgentMcpPromptDescriptor[] {
   return PROMPT_DESCRIPTORS.map((item) => ({
@@ -91,7 +91,7 @@ export function getAgentMcpPrompt(
   switch (name) {
     case 'translate-chapter':
       return message(PROMPT_DESCRIPTORS[0]!.description, [
-        `请在 Tsukuyomi 中翻译 ${bookHint} 的 ${chapterHint}。按以下工作流执行：`,
+        `请在 Salted Fish Translator 中翻译 ${bookHint} 的 ${chapterHint}。按以下工作流执行：`,
         ...steps('translate-chapter'),
         '',
         args.model_label
@@ -105,7 +105,7 @@ export function getAgentMcpPrompt(
 
     case 'polish-chapter':
       return message(PROMPT_DESCRIPTORS[1]!.description, [
-        `请在 Tsukuyomi 中润色与校对 ${bookHint} 的 ${chapterHint}。按以下工作流执行：`,
+        `请在 Salted Fish Translator 中润色与校对 ${bookHint} 的 ${chapterHint}。按以下工作流执行：`,
         ...steps('polish-chapter'),
         '',
         `本次提交使用 write_mode: "${args.write_mode === 'overwrite' ? 'overwrite' : 'append'}"。完成后汇报主要改动点。`,
@@ -117,7 +117,7 @@ export function getAgentMcpPrompt(
 
     case 'import-and-translate':
       return message(PROMPT_DESCRIPTORS[2]!.description, [
-        `请先将小说导入 Tsukuyomi 再开始翻译（${
+        `请先将小说导入 Salted Fish Translator 再开始翻译（${
           args.source ? `来源：${args.source}` : '用户指定的 URL 或本地文本/文件'
         }；${
           args.target_language

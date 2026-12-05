@@ -169,7 +169,7 @@ export const agentMcpLibraryTools: AgentMcpToolSpec[] = [
   {
     name: 'list_books',
     description:
-      'List all books in the local Tsukuyomi library with ID, title, author, target language, volume/chapter counts, and tags. Set include_progress to true to see instead, in one call and without contacting any source site, where translation stands in the most recently edited books: use it to find which books still have untranslated chapters (e.g. when asked to translate what was added today) before deciding which ones need check_book_updates.',
+      'List all books in the local Salted Fish Translator library with ID, title, author, target language, volume/chapter counts, and tags. Set include_progress to true to see instead, in one call and without contacting any source site, where translation stands in the most recently edited books: use it to find which books still have untranslated chapters (e.g. when asked to translate what was added today) before deciding which ones need check_book_updates.',
     category: 'library',
     permission: 'read_only',
     readOnlyHint: true,
@@ -318,7 +318,7 @@ export const agentMcpLibraryTools: AgentMcpToolSpec[] = [
   {
     name: 'create_book',
     description:
-      'Create a new novel in the local Tsukuyomi library with metadata and optional initial chapters.',
+      'Create a new novel in the local Salted Fish Translator library with metadata and optional initial chapters.',
     category: 'library',
     permission: 'translate_and_edit',
     readOnlyHint: false,

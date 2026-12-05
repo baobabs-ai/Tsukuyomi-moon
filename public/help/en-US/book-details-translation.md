@@ -150,7 +150,7 @@ The gear opens Book settings and Chapter settings. Book settings uses the same b
 - Normalize displayed symbols
 - Normalize displayed titles
 - Skip AI questions (`ask_user`)
-- Validate source alignment: the AI must attach the first few characters of the source with each translated paragraph, so Tsukuyomi can confirm the translation landed on the right paragraph. For short lines such as 「はい」 copying all of the words is enough; for a paragraph that opens with a short word, its first two characters are enough (in English, a whole word). Differences in full-width/half-width characters, ellipsis style, emoji variants, English letter case and whitespace do not count as a mismatch. Turning it off reduces token usage.
+- Validate source alignment: the AI must attach the first few characters of the source with each translated paragraph, so Salted Fish can confirm the translation landed on the right paragraph. For short lines such as 「はい」 copying all of the words is enough; for a paragraph that opens with a short word, its first two characters are enough (in English, a whole word). Differences in full-width/half-width characters, ellipsis style, emoji variants, English letter case and whitespace do not count as a mismatch. Turning it off reduces token usage.
 - Task chunk size in characters
 
 Save writes to the book. Cancel or leaving discards unsaved edits.
@@ -174,7 +174,7 @@ Follow global default uses the task model configured on AI models. A disabled/de
 
 These are attached to the corresponding prompt for this chapter only.
 
-> The chat assistant can also view and change book and chapter instructions for you. For example, after you point out a mistranslation, ask Tsukuyomi to write the correction into the instructions. See [Chat assistant](/help/chat-assistant-guide#chat-assistant-guide-section-9).
+> The chat assistant can also view and change book and chapter instructions for you. For example, after you point out a mistranslation, ask Salted Fish to write the correction into the instructions. See [Chat assistant](/help/chat-assistant-guide#chat-assistant-guide-section-9).
 
 ### Source quotation marks {#book-details-translation-section-22}
 

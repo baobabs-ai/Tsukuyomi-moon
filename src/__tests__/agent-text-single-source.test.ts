@@ -36,14 +36,14 @@ describe('模型可见文字保持简中单源', () => {
     expect(importTexts.filter((text) => !CJK.test(text))).toEqual([]);
   });
 
-  it('助手提示词为简中，以参数指定英文回复并在英文回复时不使用月詠人格', () => {
+  it('助手提示词为简中，以参数指定英文回复并在英文回复时不使用咸鱼美人鱼人格', () => {
     const en = getAssistantSystemPrompt('', [], context, captureExecutionLanguages('en-US'));
     const tw = getAssistantSystemPrompt('', [], context, captureExecutionLanguages('zh-TW'));
     expect(en).toMatch(CJK);
     expect(en).not.toMatch(/You are|Working principles/);
     expect(en).toContain('英文');
-    expect(en).not.toContain('月詠');
-    expect(tw).toContain('月詠');
+    expect(en).not.toContain('咸鱼美人鱼');
+    expect(tw).toContain('咸鱼美人鱼');
     expect(tw).toContain('繁体中文');
   });
 

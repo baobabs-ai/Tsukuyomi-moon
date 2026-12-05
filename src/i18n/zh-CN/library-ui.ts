@@ -14,6 +14,7 @@ export default {
     help: '帮助',
     reportIssue: '反馈问题',
     reportIssueHint: '请描述遇到的问题、复现步骤和期望结果，可附上截图。',
+    mermaidAlt: '坐在贝壳里的咸鱼美人鱼',
     assistant: '咸鱼助手',
     assistantLabel: '咸鱼 AI 助手',
     favoriteBooks: '收藏小说',
