@@ -1,10 +1,7 @@
-import type { AIModel } from 'src/services/ai/types/ai-model';
 import { MODELS_DEV_API_URL, buildLimitsCatalog } from './catalog-types';
 import type { LimitsCatalog, ModelsDevDatabase } from './catalog-types';
 import { lookupModelLimits } from './resolve';
-import type { EffectiveModelLimits } from './resolve';
-
-type ModelIdentity = Pick<AIModel, 'provider' | 'model'> & Partial<Pick<AIModel, 'baseUrl'>>;
+import type { EffectiveModelLimits, ModelIdentity } from './resolve';
 
 export interface LatestModelLimits {
   limits: Omit<EffectiveModelLimits, 'source'> | undefined;
