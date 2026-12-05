@@ -341,8 +341,9 @@ describe('Wave 2 PR 2.4 Admin Novel Publisher (/api/admin/publish/*)', () => {
     expect(((await conflict.json()) as { code: string }).code).toBe('SLUG_CONFLICT');
 
     // Incremental 2nd publish for the SAME book merges publishedChapterIds (ch-1, ch-2, ch-3)
+    // AND preserves the previously published cover frontmatter when `cover: null`!
     gh1.spy.mockRestore();
-    mockGitHubGitDataApi(102);
+    const gh2 = mockGitHubGitDataApi(102);
     const secondRes = await handleWorkerRequest(
       apiRequest('/api/admin/publish/novel', {
         method: 'POST',
@@ -367,7 +368,14 @@ describe('Wave 2 PR 2.4 Admin Novel Publisher (/api/admin/publish/*)', () => {
     expect(secondBody.prNumber).toBe(102);
     expect(secondBody.publishedChapterIds).toEqual(['ch-1', 'ch-2', 'ch-3']);
 
-    // Status endpoint reflects updated record and audit log recorded both publish actions
+    const treeCall2 = gh2.calls.find((c) => c.method === 'POST' && c.url.endsWith('/git/trees'))!;
+    const treeItems2 = treeCall2.body!.tree as Array<{ path: string; sha: string }>;
+    const enIndex2 = gh2.blobsBySha.get(
+      treeItems2.find((t) => t.path === 'content/en/novels/clockwork-sea/_index.md')!.sha,
+    )!.content;
+    expect(enIndex2).toContain('cover: "/images/novels/clockwork-sea/cover.webp"');
+
+    // Status endpoint reflects updated record (including preserved coverPath) and audit log recorded both publishes
     const statusRes = await handleWorkerRequest(
       apiRequest('/api/admin/publish/status/book-uuid-1', { cookie: admin.cookie }),
       env,
@@ -376,6 +384,7 @@ describe('Wave 2 PR 2.4 Admin Novel Publisher (/api/admin/publish/*)', () => {
     const statusJson = (await statusRes.json()) as PublishStatusResponse;
     expect(statusJson.configured).toBe(true);
     expect(statusJson.record?.slug).toBe('clockwork-sea');
+    expect(statusJson.record?.coverPath).toBe('/images/novels/clockwork-sea/cover.webp');
     expect(statusJson.record?.lastPrNumber).toBe(102);
     expect(statusJson.record?.publishedChapterIds).toEqual(['ch-1', 'ch-2', 'ch-3']);
 

@@ -619,6 +619,101 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       // 0.003 USD * 1.35 * 1_000_000 = 4_050 microcredits
       expect(finalBal.starterBalanceMicro).toBe(100_000 - 4_050);
     });
+
+    it('strips OpenRouter allowlist-bypass/amplification params, clamps max_tokens, and settles immediately if client cancels after usage.cost', async () => {
+      const user = await registerUser('hardened-or@example.com', { ip: '198.51.100.33' });
+      const { ctx, flush } = createAwaitableCtx();
+      // Give ample topup so 32_768 max_tokens hold passes
+      await env.CREDIT_LEDGER!.getByName(user.userId).grantCredits({
+        txId: 'topup:or-hardening',
+        kind: 'topup',
+        topupDeltaMicro: 500_000,
+      });
+
+      const encoder = new TextEncoder();
+      const danglingStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'data: {"id":"gen-done-cancel","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"cost":0.002}}\n\ndata: [DONE]\n\n',
+            ),
+          );
+          // Keep upstream open so client cancel rejects pipeTo before flush() runs
+        },
+      });
+
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(danglingStream, {
+          status: 200,
+          headers: {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'x-generation-id': 'gen-done-cancel',
+          },
+        }),
+      );
+
+      const res = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'google/gemini-2.5-flash',
+            stream: true,
+            temperature: 0.4,
+            max_tokens: 999_999,
+            max_completion_tokens: 500_000,
+            // Malicious OpenRouter routing/plugin/multiplier bypass attempts
+            models: ['anthropic/claude-opus-4'],
+            plugins: [{ id: 'web' }],
+            preset: '@preset/expensive',
+            route: 'fallback',
+            provider: { order: ['OpenAI'] },
+            transforms: ['middle-out'],
+            n: 8,
+            web_search_options: { search_context_size: 'high' },
+            messages: [{ role: 'user', content: 'Hello' }],
+          },
+        }),
+        env,
+        ctx,
+      );
+      expect(res.status).toBe(200);
+
+      // Verify forwarded payload stripped all bypass/amplification fields & clamped token caps to 32_768
+      const sentBody = JSON.parse(
+        (fetchSpy.mock.calls[0]![1] as RequestInit).body as string,
+      ) as Record<string, unknown>;
+      expect(sentBody.model).toBe('google/gemini-2.5-flash');
+      expect(sentBody.temperature).toBe(0.4);
+      expect(sentBody.max_tokens).toBe(32_768);
+      expect(sentBody.max_completion_tokens).toBe(32_768);
+      for (const forbidden of [
+        'models',
+        'plugins',
+        'preset',
+        'route',
+        'provider',
+        'transforms',
+        'n',
+        'web_search_options',
+      ]) {
+        expect(sentBody[forbidden]).toBeUndefined();
+      }
+
+      // Client reads the [DONE] chunk and cancels immediately before upstream EOF -> must settle immediately!
+      const reader = res.body!.getReader();
+      const chunk = await reader.read();
+      expect(chunk.done).toBe(false);
+      await reader.cancel();
+      await flush();
+
+      const bal = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: user.cookie }), env)
+      ).json()) as WalletSnapshot;
+      expect(bal.activeHoldsMicro).toBe(0);
+      // 0.002 USD * 1.35 * 1_000_000 = 2_700 microcredits charged immediately
+      expect(bal.starterBalanceMicro).toBe(100_000 - 2_700);
+    });
   });
 
   // Reference r2 to ensure test harness fixture stays wired cleanly

@@ -997,5 +997,250 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
       expect(afterFraud.frozen).toBe(true);
       expect(afterFraud.topupBalanceMicro).toBe(0);
     });
+
+    it('handles out-of-order subscription.updated before invoice.paid, invoicePayments expand, dispute dedup + won topup restore + multi-dispute freeze, refund retry, and 1 MiB webhook cap', async () => {
+      const user = await registerUser('audit-stripe@example.com', { ip: '198.51.100.70' });
+      const nowSec = Math.floor(Date.now() / 1000);
+      const periodEndSec = nowSec + 30 * 24 * 3600;
+
+      // 1) Initial Reader subscription via invoice.paid -> verify `expand` passed to invoicePayments.list
+      mockStripe.subscriptionsRetrieve.mockResolvedValue({
+        id: 'sub_ooo_1',
+        customer: 'cus_ooo_1',
+        status: 'active',
+        cancel_at_period_end: false,
+        metadata: { userId: user.userId, planId: 'reader' },
+        items: {
+          data: [
+            {
+              price: { id: 'price_reader_999' },
+              current_period_start: nowSec,
+              current_period_end: periodEndSec,
+            },
+          ],
+        },
+      });
+      mockStripe.invoicePaymentsList.mockResolvedValueOnce({
+        data: [
+          {
+            payment: {
+              payment_intent: {
+                id: 'pi_ooo_reader',
+                latest_charge: 'ch_ooo_reader',
+                payment_method: { card: { fingerprint: 'fp_ooo_card' } },
+              },
+            },
+          },
+        ],
+      });
+      expect(
+        (
+          await postSignedWebhook({
+            id: 'evt_ooo_create',
+            object: 'event',
+            type: 'invoice.paid',
+            data: {
+              object: {
+                id: 'in_ooo_create',
+                customer: 'cus_ooo_1',
+                billing_reason: 'subscription_create',
+                amount_paid: 999,
+                parent: {
+                  type: 'subscription_details',
+                  subscription_details: { subscription: 'sub_ooo_1' },
+                },
+              },
+            },
+          })
+        ).status,
+      ).toBe(200);
+      // Finding #2: invoicePayments.list MUST expand payment_intent.payment_method & charge
+      expect(mockStripe.invoicePaymentsList).toHaveBeenCalledWith(
+        expect.objectContaining({
+          invoice: 'in_ooo_create',
+          status: 'paid',
+          expand: ['data.payment.payment_intent.payment_method', 'data.payment.charge'],
+        }),
+      );
+      expect((await env.CREDIT_LEDGER!.getByName(user.userId).getBalance()).subBalanceMicro).toBe(
+        6_000_000,
+      );
+
+      // 2) Finding #3: Out-of-order `customer.subscription.updated` (Pro) arrives BEFORE `invoice.paid`
+      mockStripe.subscriptionsRetrieve.mockResolvedValue({
+        id: 'sub_ooo_1',
+        customer: 'cus_ooo_1',
+        status: 'active',
+        cancel_at_period_end: false,
+        metadata: { userId: user.userId, planId: 'pro' },
+        items: {
+          data: [
+            {
+              price: { id: 'price_pro_1999' },
+              current_period_start: nowSec,
+              current_period_end: periodEndSec,
+            },
+          ],
+        },
+      });
+      expect(
+        (
+          await postSignedWebhook({
+            id: 'evt_ooo_sub_upd',
+            object: 'event',
+            type: 'customer.subscription.updated',
+            data: { object: { id: 'sub_ooo_1' } },
+          })
+        ).status,
+      ).toBe(200);
+
+      // Simulate transient DO failure on first `invoice.paid` delivery, then Stripe retry succeeds!
+      const userLedger = env.CREDIT_LEDGER!.getByName(user.userId);
+      const grantSpy = vi
+        .spyOn(userLedger, 'grantCredits')
+        .mockRejectedValueOnce(new Error('transient DO timeout'));
+      const upgradeInvoice = {
+        id: 'evt_ooo_inv_upgrade_1',
+        object: 'event',
+        type: 'invoice.paid',
+        data: {
+          object: {
+            id: 'in_ooo_upgrade',
+            customer: 'cus_ooo_1',
+            billing_reason: 'subscription_update',
+            amount_paid: 1000,
+            parent: {
+              type: 'subscription_details',
+              subscription_details: { subscription: 'sub_ooo_1' },
+            },
+          },
+        },
+      };
+      expect((await postSignedWebhook(upgradeInvoice)).status).toBe(500);
+      grantSpy.mockRestore();
+
+      // Retry after transient failure MUST STILL grant the full 7_000_000 µ delta!
+      expect((await postSignedWebhook({ ...upgradeInvoice, id: 'evt_ooo_inv_upgrade_retry' })).status).toBe(
+        200,
+      );
+      expect((await userLedger.getBalance()).subBalanceMicro).toBe(13_000_000);
+
+      // 3) Finding #4: Fraud warning + dispute created on SAME subscription payment = strictly 1x clawback,
+      //    and winning dispute 60 days later (after sub expired!) restores to topup_balance cleanly!
+      await postSignedWebhook({
+        id: 'evt_ooo_efw',
+        object: 'event',
+        type: 'radar.early_fraud_warning.created',
+        data: { object: { id: 'issfr_ooo_1', charge: 'ch_ooo_reader', payment_intent: 'pi_ooo_reader' } },
+      });
+      await postSignedWebhook({
+        id: 'evt_ooo_disp',
+        object: 'event',
+        type: 'charge.dispute.created',
+        data: { object: { id: 'dp_ooo_1', charge: 'ch_ooo_reader', payment_intent: 'pi_ooo_reader' } },
+      });
+      // Clawed back 6_000_000 ONCE (13M - 6M = 7M), NOT twice (would have been 1M)!
+      let bal = await userLedger.getBalance();
+      expect(bal.frozen).toBe(true);
+      expect(bal.subBalanceMicro).toBe(7_000_000);
+
+      // Add a 2nd disputed top-up payment to verify winning dispute #1 does NOT prematurely unfreeze!
+      mockStripe.checkoutRetrieve.mockResolvedValueOnce({
+        id: 'cs_ooo_topup2',
+        mode: 'payment',
+        payment_status: 'paid',
+        customer: 'cus_ooo_1',
+        client_reference_id: user.userId,
+        amount_total: 500,
+        line_items: { data: [{ price: { id: 'price_topup_500' } }] },
+        payment_intent: { id: 'pi_ooo_topup2', latest_charge: 'ch_ooo_topup2' },
+      });
+      await postSignedWebhook({
+        id: 'evt_ooo_cs2',
+        object: 'event',
+        type: 'checkout.session.completed',
+        data: { object: { id: 'cs_ooo_topup2', mode: 'payment', customer: 'cus_ooo_1', client_reference_id: user.userId } },
+      });
+      await postSignedWebhook({
+        id: 'evt_ooo_disp2',
+        object: 'event',
+        type: 'charge.dispute.created',
+        data: { object: { id: 'dp_ooo_2', charge: 'ch_ooo_topup2', payment_intent: 'pi_ooo_topup2' } },
+      });
+
+      // Win dispute #1 (60 days later, after sub_expires_at has expired!):
+      // restored to non-expiring topup_balance (6_000_000), AND stays frozen because dp_ooo_2 is still disputed!
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * DAY_MS);
+      await postSignedWebhook({
+        id: 'evt_ooo_disp1_won',
+        object: 'event',
+        type: 'charge.dispute.closed',
+        data: {
+          object: {
+            id: 'dp_ooo_1',
+            charge: 'ch_ooo_reader',
+            payment_intent: 'pi_ooo_reader',
+            status: 'won',
+          },
+        },
+      });
+      bal = await userLedger.getBalance(Date.now());
+      expect(bal.subBalanceMicro).toBe(0); // monthly sub expired
+      expect(bal.topupBalanceMicro).toBe(6_000_000); // won dispute preserved in non-expiring topup!
+      expect(bal.frozen).toBe(true); // STILL frozen while 2nd payment is disputed!
+
+      // Win dispute #2 -> restores 3_200_000 and NOW unfreezes cleanly!
+      await postSignedWebhook({
+        id: 'evt_ooo_disp2_won',
+        object: 'event',
+        type: 'charge.dispute.closed',
+        data: {
+          object: {
+            id: 'dp_ooo_2',
+            charge: 'ch_ooo_topup2',
+            payment_intent: 'pi_ooo_topup2',
+            status: 'won',
+          },
+        },
+      });
+      bal = await userLedger.getBalance(Date.now());
+      expect(bal.topupBalanceMicro).toBe(9_200_000);
+      expect(bal.frozen).toBe(false);
+      vi.restoreAllMocks();
+
+      // 4) Finding #5a: Transient DO failure during refund lets Stripe retry without losing delta
+      const clawSpy = vi
+        .spyOn(userLedger, 'clawbackCredits')
+        .mockRejectedValueOnce(new Error('DO hiccup'));
+      const refundEvent = {
+        id: 'evt_ooo_refund_retry',
+        object: 'event',
+        type: 'charge.refunded',
+        data: {
+          object: { id: 'ch_ooo_topup2', payment_intent: 'pi_ooo_topup2', amount: 500, amount_refunded: 500 },
+        },
+      };
+      expect((await postSignedWebhook(refundEvent)).status).toBe(500);
+      clawSpy.mockRestore();
+      expect((await postSignedWebhook({ ...refundEvent, id: 'evt_ooo_refund_retry_2' })).status).toBe(
+        200,
+      );
+      expect((await userLedger.getBalance(Date.now() + 60 * DAY_MS)).topupBalanceMicro).toBe(
+        6_000_000,
+      );
+
+      // 5) Finding #5b: Oversized (> 1 MiB) webhook body rejected with 413 PAYLOAD_TOO_LARGE
+      const hugeBody = 'x'.repeat(1024 * 1024 + 64);
+      const bigRes = await handleWorkerRequest(
+        new Request('https://app.saltedfishstories.com/api/webhooks/stripe', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'stripe-signature': 't=1,v1=abc' },
+          body: hugeBody,
+        }),
+        env,
+      );
+      expect(bigRes.status).toBe(413);
+      expect(((await bigRes.json()) as { code: string }).code).toBe('PAYLOAD_TOO_LARGE');
+    });
   });
 });

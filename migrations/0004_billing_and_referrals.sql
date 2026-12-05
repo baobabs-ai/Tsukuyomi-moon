@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   stripe_customer_id TEXT NOT NULL,
   plan TEXT NOT NULL,
+  credited_plan TEXT,
   price_id TEXT NOT NULL,
   status TEXT NOT NULL,
   current_period_start INTEGER NOT NULL,

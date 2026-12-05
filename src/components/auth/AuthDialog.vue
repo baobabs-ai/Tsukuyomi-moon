@@ -357,10 +357,11 @@ const handleSubmit = async () => {
   errorMessage.value = '';
   if (!validateForm()) return;
 
+  const registerMode = isRegisterMode.value;
   submitting.value = true;
   try {
-    const referralCode = isRegisterMode.value ? getStoredReferralCode() : null;
-    const result = isRegisterMode.value
+    const referralCode = registerMode ? getStoredReferralCode() : null;
+    const result = registerMode
       ? await authStore.register({
           email: email.value.trim(),
           password: password.value,
@@ -375,13 +376,13 @@ const handleSubmit = async () => {
 
     if (!result.ok) {
       errorMessage.value = resolveAuthErrorMessage(result.code, result.error);
-      if (isRegisterMode.value && turnstileWidgetId.value) {
+      if (registerMode && turnstileWidgetId.value) {
         turnstileToken.value = '';
         resetTurnstileWidget(turnstileWidgetId.value);
       }
       return;
     }
-    if (isRegisterMode.value) {
+    if (registerMode) {
       clearStoredReferralCode();
     }
     // A different account was previously used on this device: its data was wiped and the
@@ -392,8 +393,8 @@ const handleSubmit = async () => {
     const name = authStore.user?.displayName || authStore.user?.email || '';
     toast.add({
       severity: 'success',
-      summary: t(isRegisterMode.value ? 'authUi.registeredSummary' : 'authUi.signedInSummary'),
-      detail: t(isRegisterMode.value ? 'authUi.registeredDetail' : 'authUi.signedInDetail', {
+      summary: t(registerMode ? 'authUi.registeredSummary' : 'authUi.signedInSummary'),
+      detail: t(registerMode ? 'authUi.registeredDetail' : 'authUi.signedInDetail', {
         name,
       }),
       life: 4000,

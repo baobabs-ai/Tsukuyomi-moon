@@ -334,6 +334,7 @@ const status = ref<PublishStatusResponse | null>(null);
 const publishResult = ref<PublishNovelResponse | null>(null);
 
 const title = ref('');
+const originalTitle = ref('');
 const slug = ref('');
 const slugTouched = ref(false);
 const author = ref('');
@@ -381,6 +382,7 @@ const firstSelectedChapter = computed(
 
 const buildPublishMeta = () => ({
   title: title.value.trim(),
+  ...(originalTitle.value.trim() ? { originalTitle: originalTitle.value.trim() } : {}),
   slug: slug.value.trim(),
   author: author.value.trim(),
   translator: translator.value.trim() || 'Salted Fish Stories',
@@ -507,6 +509,7 @@ const initializeDialog = async () => {
 
   const book = props.book;
   title.value = book.title?.trim() || '';
+  originalTitle.value = book.title?.trim() || '';
   slug.value = slugifyNovelTitle(title.value);
   author.value = book.author?.trim() || '';
   translator.value = 'Salted Fish Stories';

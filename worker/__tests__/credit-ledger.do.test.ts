@@ -183,6 +183,44 @@ describe('CreditLedger Durable Object (real workerd SQLite runtime)', () => {
     expect(history.total).toBe(4);
     expect(history.entries[0]?.txId).toBe('refund:ch1:1000');
 
+    // Finding #7: NaN/Infinity inputs return structured `ok: false` without crashing the DO isolate
+    // or bypassing `available < NaN`, and clamped negative starterDeltaMicro records `next - prev`.
+    const nanHold = await freshStub.reserveHold({
+      holdId: 'bad-nan',
+      estimatedMicro: Number.NaN,
+      model: 'google/gemini-2.5-flash',
+      starterEligible: true,
+      now: now + 2000,
+    });
+    expect(nanHold.ok).toBe(false);
+    if (!nanHold.ok) expect(nanHold.reason).toBe('invalid_amount');
+
+    const infSettle = await freshStub.settleHold({
+      holdId: 'bad-inf',
+      actualMicro: Number.POSITIVE_INFINITY,
+    });
+    expect(infSettle.ok).toBe(false);
+
+    const nanClaw = await freshStub.clawbackCredits({ txId: 'bad-cb', amountMicro: Number.NaN });
+    expect(nanClaw.ok).toBe(false);
+
+    const nanGrant = await freshStub.grantCredits({
+      txId: 'bad-grant',
+      kind: 'admin_adjust',
+      topupDeltaMicro: Number.POSITIVE_INFINITY,
+    });
+    expect(nanGrant.ok).toBe(false);
+
+    await freshStub.grantCredits({
+      txId: 'clamp-starter-test',
+      kind: 'admin_adjust',
+      starterDeltaMicro: -500_000, // exceeds 100_000 starter balance -> clamps to 0
+      now: now + 2001,
+    });
+    const clampedHistory = await freshStub.listEntries(1, 0);
+    expect(clampedHistory.entries[0]?.starterDeltaMicro).toBe(-100_000);
+    expect((await freshStub.getBalance(now + 2001)).starterBalanceMicro).toBe(0);
+
     // Verify schema_meta persisted in DO SQLite directly
     const schemaVersion = await runInDurableObject<CreditLedger, string>(
       freshStub,

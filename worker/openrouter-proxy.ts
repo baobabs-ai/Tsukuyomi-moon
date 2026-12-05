@@ -5,6 +5,7 @@ import {
   estimateHoldMicro,
   getManagedModel,
   listManagedModels,
+  MAX_ESTIMATED_OUTPUT_TOKENS,
   resolveCostMultiplier,
 } from './managed-models';
 import type {
@@ -272,12 +273,22 @@ function handleStreamingResponse(params: {
 
   const pipePromise = upstream.body!.pipeTo(transform.writable).catch(() => {
     abortController.abort();
-    if (!settledOrScheduled && !state.generationId) {
-      return ledger.settleHold({
-        holdId,
-        actualMicro: 0,
-        metadata: { reason: 'client_disconnect_unattached' },
-      });
+    if (!settledOrScheduled) {
+      settledOrScheduled = true;
+      if (state.costUsd !== null) {
+        return ledger.settleHold({
+          holdId,
+          actualMicro: computeBilledMicro(state.costUsd, costMultiplier),
+          metadata: buildUsageMetadata({ ...state, costUsd: state.costUsd }),
+        });
+      }
+      if (!state.generationId) {
+        return ledger.settleHold({
+          holdId,
+          actualMicro: 0,
+          metadata: { reason: 'client_disconnect_unattached' },
+        });
+      }
     }
     return undefined;
   });
@@ -368,6 +379,54 @@ async function buildUpstreamErrorResponse(
   );
 }
 
+/**
+ * Explicit allowlist of standard Chat Completions parameters forwarded to OpenRouter.
+ * Blocks allowlist-bypass and cost-amplification fields (`models`, `plugins`, `preset`,
+ * `route`, `provider`, `transforms`, `n > 1`, `web_search_options`, deprecated `usage`/`stream_options`).
+ */
+const ALLOWED_CHAT_FORWARD_KEYS = [
+  'messages',
+  'stream',
+  'temperature',
+  'top_p',
+  'stop',
+  'presence_penalty',
+  'frequency_penalty',
+  'seed',
+  'response_format',
+  'tools',
+  'tool_choice',
+  'parallel_tool_calls',
+] as const;
+
+function clampOutputTokenLimit(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return undefined;
+  return Math.max(1, Math.min(Math.floor(raw), MAX_ESTIMATED_OUTPUT_TOKENS));
+}
+
+function buildSanitizedOpenRouterBody(
+  body: ChatCompletionRequestBody,
+  modelId: string,
+  userAttribution: string,
+): Record<string, unknown> {
+  const forwardBody: Record<string, unknown> = {
+    model: modelId,
+    user: userAttribution,
+  };
+  for (const key of ALLOWED_CHAT_FORWARD_KEYS) {
+    if (body[key] !== undefined) {
+      forwardBody[key] = body[key];
+    }
+  }
+  const maxTokens = clampOutputTokenLimit(body.max_tokens);
+  if (maxTokens !== undefined) forwardBody.max_tokens = maxTokens;
+  const maxCompletionTokens = clampOutputTokenLimit(body.max_completion_tokens);
+  if (maxCompletionTokens !== undefined) {
+    forwardBody.max_completion_tokens = maxCompletionTokens;
+  }
+  return forwardBody;
+}
+
 async function fetchOpenRouterCompletion(params: {
   env: WorkerEnv;
   apiKey: string;
@@ -377,14 +436,8 @@ async function fetchOpenRouterCompletion(params: {
   signal: AbortSignal;
 }): Promise<Response | null> {
   const { env, apiKey, userId, modelId, body, signal } = params;
-  const forwardBody: Record<string, unknown> = {
-    ...body,
-    model: modelId,
-    user: (await sha256Hex(userId)).slice(0, 24),
-  };
-  // OpenRouter 2026 returns `usage.cost` automatically; strip deprecated flags if client sent them.
-  delete forwardBody.usage;
-  delete forwardBody.stream_options;
+  const userAttribution = (await sha256Hex(userId)).slice(0, 24);
+  const forwardBody = buildSanitizedOpenRouterBody(body, modelId, userAttribution);
 
   const baseUrl = (env.OPENROUTER_BASE_URL?.trim() || DEFAULT_OPENROUTER_BASE_URL).replace(
     /\/+$/,

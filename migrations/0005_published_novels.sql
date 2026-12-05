@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS published_novels (
   book_id TEXT PRIMARY KEY,
   slug TEXT NOT NULL UNIQUE,
   repo TEXT NOT NULL DEFAULT 'baobabs-ai/saltstories',
+  cover_path TEXT,
   last_pr_number INTEGER,
   last_pr_url TEXT,
   published_chapter_ids_json TEXT NOT NULL DEFAULT '[]',

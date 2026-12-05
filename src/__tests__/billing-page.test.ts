@@ -18,6 +18,7 @@ import {
 } from 'src/composables/billing/useBillingPage';
 import { useAuthStore } from 'src/stores/auth';
 import { useCreditsStore } from 'src/stores/credits';
+import BillingBalanceCards from 'src/components/billing/BillingBalanceCards.vue';
 import routes from 'src/router/routes';
 
 const toastMock = { add: vi.fn() };
@@ -341,5 +342,39 @@ describe('BillingService, useBillingPage & /billing route', () => {
 
     const children = routes[0]?.children ?? [];
     expect(children.some((entry) => entry.path === 'billing')).toBe(true);
+  });
+
+  it('shows "No active monthly plan" instead of a past reset date when subscription is canceled', async () => {
+    const canceledSummary: BillingSummaryDto = {
+      ...sampleSummary,
+      plan: 'free',
+      balance: {
+        ...sampleSummary.balance,
+        subBalanceMicro: 0,
+        subExpiresAt: 1_700_000_000_000,
+      },
+      subscription: {
+        stripeSubscriptionId: 'sub_old',
+        plan: 'reader',
+        status: 'canceled',
+        currentPeriodStart: 1_690_000_000_000,
+        currentPeriodEnd: 1_700_000_000_000,
+        cancelAtPeriodEnd: false,
+      },
+    };
+
+    app = createApp({
+      setup: () => () => h(BillingBalanceCards, { summary: canceledSummary, busyAction: null }),
+    });
+    app
+      .use(createPinia())
+      .use(createI18n({ legacy: false, locale: 'en-US', messages }))
+      .use(PrimeVue)
+      .mount(document.body.appendChild(document.createElement('div')));
+    await flush();
+
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('No active monthly plan');
+    expect(text).not.toContain('Resets');
   });
 });

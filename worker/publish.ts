@@ -31,6 +31,7 @@ interface PublishedNovelRow {
   book_id: string;
   slug: string;
   repo: string;
+  cover_path: string | null;
   last_pr_number: number | null;
   last_pr_url: string | null;
   published_chapter_ids_json: string;
@@ -142,6 +143,7 @@ function toRecordDto(row: PublishedNovelRow): PublishedNovelRecordDto {
     bookId: row.book_id,
     slug: row.slug,
     repo: row.repo,
+    coverPath: row.cover_path ?? null,
     lastPrNumber: row.last_pr_number === null ? null : Number(row.last_pr_number),
     lastPrUrl: row.last_pr_url,
     publishedChapterIds: parsePublishedChapterIds(row.published_chapter_ids_json),
@@ -373,8 +375,14 @@ function buildChapterMarkdown(params: {
   return lines.join('\n');
 }
 
-function buildPublishFiles(payload: ValidatedPublishPayload, dateStr: string): PublishFileSpec[] {
-  const coverUrl = payload.cover ? `/images/novels/${payload.slug}/cover.${payload.cover.ext}` : null;
+function buildPublishFiles(
+  payload: ValidatedPublishPayload,
+  dateStr: string,
+  existingCoverUrl: string | null,
+): PublishFileSpec[] {
+  const coverUrl = payload.cover
+    ? `/images/novels/${payload.slug}/cover.${payload.cover.ext}`
+    : existingCoverUrl;
   const files: PublishFileSpec[] = [
     {
       path: `content/en/novels/${payload.slug}/_index.md`,
@@ -561,6 +569,7 @@ async function upsertPublishedNovelRecord(
     bookId: string;
     slug: string;
     repo: string;
+    coverPath: string | null;
     prNumber: number;
     prUrl: string;
     chapterIds: string[];
@@ -572,16 +581,22 @@ async function upsertPublishedNovelRecord(
     .bind(params.bookId)
     .first<{ published_chapter_ids_json: string }>();
 
-  const mergedIds = [...new Set([...parsePublishedChapterIds(existing?.published_chapter_ids_json ?? null), ...params.chapterIds])];
+  const mergedIds = [
+    ...new Set([
+      ...parsePublishedChapterIds(existing?.published_chapter_ids_json ?? null),
+      ...params.chapterIds,
+    ]),
+  ];
   await db
     .prepare(
       `INSERT INTO published_novels (
-         book_id, slug, repo, last_pr_number, last_pr_url, published_chapter_ids_json,
+         book_id, slug, repo, cover_path, last_pr_number, last_pr_url, published_chapter_ids_json,
          last_published_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(book_id) DO UPDATE SET
          slug = excluded.slug,
          repo = excluded.repo,
+         cover_path = COALESCE(excluded.cover_path, published_novels.cover_path),
          last_pr_number = excluded.last_pr_number,
          last_pr_url = excluded.last_pr_url,
          published_chapter_ids_json = excluded.published_chapter_ids_json,
@@ -592,6 +607,7 @@ async function upsertPublishedNovelRecord(
       params.bookId,
       params.slug,
       params.repo,
+      params.coverPath,
       params.prNumber,
       params.prUrl,
       JSON.stringify(mergedIds),
@@ -609,8 +625,8 @@ async function handlePublishStatus(bookId: string, env: WorkerEnv): Promise<Resp
   }
   const { targetRepo, baseBranch } = resolveRepoConfig(env);
   const row = await env.DB.prepare(
-    `SELECT book_id, slug, repo, last_pr_number, last_pr_url, published_chapter_ids_json,
-            last_published_at, updated_at
+    `SELECT book_id, slug, repo, cover_path, last_pr_number, last_pr_url,
+            published_chapter_ids_json, last_published_at, updated_at
      FROM published_novels WHERE book_id = ?`,
   )
     .bind(cleanBookId)
@@ -658,9 +674,21 @@ async function handlePublishNovel(
     );
   }
 
+  // Preserve previously published cover path when re-publishing chapters without re-uploading a cover
+  const existingRecord = await env.DB.prepare(
+    'SELECT slug, cover_path FROM published_novels WHERE book_id = ?',
+  )
+    .bind(payload.bookId)
+    .first<{ slug: string; cover_path: string | null }>();
+  const existingCoverPath =
+    existingRecord?.slug === payload.slug ? (existingRecord.cover_path ?? null) : null;
+  const effectiveCoverPath = payload.cover
+    ? `/images/novels/${payload.slug}/cover.${payload.cover.ext}`
+    : existingCoverPath;
+
   const now = Date.now();
   const dateStr = new Date(now).toISOString().slice(0, 10);
-  const files = buildPublishFiles(payload, dateStr);
+  const files = buildPublishFiles(payload, dateStr, existingCoverPath);
   const { targetRepo, baseBranch } = resolveRepoConfig(env);
   const apiBaseUrl = (env.GITHUB_API_BASE_URL?.trim() || DEFAULT_GITHUB_API_BASE).replace(
     /\/+$/,
@@ -684,6 +712,7 @@ async function handlePublishNovel(
     bookId: payload.bookId,
     slug: payload.slug,
     repo: targetRepo,
+    coverPath: effectiveCoverPath,
     prNumber: prResult.prNumber,
     prUrl: prResult.prUrl,
     chapterIds: payload.chapters.map((ch) => ch.id),

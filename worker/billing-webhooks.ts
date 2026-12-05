@@ -1,10 +1,12 @@
 import { getPlanById, resolvePlanByPriceId, resolveTopUpByPriceId } from './billing-catalog';
-import { errorResponse, jsonResponse } from './http';
+import { errorResponse, jsonResponse, readRequestTextCapped } from './http';
 import { cancelPendingReferralForPayment, qualifyReferralOnPayment } from './referrals';
 import { resolveStripeClient, verifyStripeWebhookEvent } from './stripe-client';
 import type { D1Database, StripeBillingClient, WorkerEnv } from './types';
 
 type Obj = Record<string, unknown>;
+
+const MAX_STRIPE_WEBHOOK_BYTES = 1024 * 1024; // 1 MiB cap for incoming Stripe webhook bodies
 
 interface PaymentRow {
   id: string;
@@ -35,12 +37,30 @@ function extractId(value: unknown): string | null {
 function extractCardFingerprint(paymentIntentOrCharge: unknown): string | null {
   const obj = asObj(paymentIntentOrCharge);
   if (!obj) return null;
+  // PaymentIntent -> payment_method.card.fingerprint
   const pmCard = asObj(asObj(obj.payment_method)?.card);
   const fromPm = asString(pmCard?.fingerprint);
   if (fromPm) return fromPm;
+  // Direct Charge -> payment_method_details.card.fingerprint
+  const directChargeCard = asObj(asObj(obj.payment_method_details)?.card);
+  const fromDirectCharge = asString(directChargeCard?.fingerprint);
+  if (fromDirectCharge) return fromDirectCharge;
+  // PaymentIntent -> latest_charge.payment_method_details.card.fingerprint
   const latestCharge = asObj(obj.latest_charge);
   const chargeCard = asObj(asObj(latestCharge?.payment_method_details)?.card);
   return asString(chargeCard?.fingerprint);
+}
+
+function computeUnrefundedCreditsMicro(payment: PaymentRow): number {
+  const totalCredits = Number(payment.credits_micro);
+  const totalCents = Number(payment.amount_cents);
+  const refundedCents = Number(payment.amount_refunded_cents);
+  if (totalCents <= 0 || refundedCents <= 0) return Math.max(0, totalCredits);
+  const alreadyRefundedMicro = Math.min(
+    totalCredits,
+    Math.ceil((refundedCents / totalCents) * totalCredits),
+  );
+  return Math.max(0, totalCredits - alreadyRefundedMicro);
 }
 
 async function linkStripeCustomer(
@@ -210,6 +230,11 @@ function extractSubscriptionItemFields(sub: Obj): {
   return { priceId, periodStartMs, periodEndMs };
 }
 
+/**
+ * Upserts subscription metadata in D1. `creditedPlan` is ONLY supplied by `handleInvoicePaid`
+ * AFTER DO credit granting succeeds; `customer.subscription.updated` leaves `credited_plan`
+ * untouched so out-of-order webhooks or transient DO retries can never zero an upgrade delta.
+ */
 async function upsertSubscriptionRow(
   db: D1Database,
   params: {
@@ -217,6 +242,7 @@ async function upsertSubscriptionRow(
     userId: string;
     customerId: string;
     planId: string;
+    creditedPlan?: string;
     priceId: string;
     status: string;
     periodStartMs: number;
@@ -228,11 +254,12 @@ async function upsertSubscriptionRow(
   await db
     .prepare(
       `INSERT INTO subscriptions (
-         stripe_subscription_id, user_id, stripe_customer_id, plan, price_id, status,
-         current_period_start, current_period_end, cancel_at_period_end, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         stripe_subscription_id, user_id, stripe_customer_id, plan, credited_plan, price_id,
+         status, current_period_start, current_period_end, cancel_at_period_end, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(stripe_subscription_id) DO UPDATE SET
          plan = excluded.plan,
+         credited_plan = COALESCE(excluded.credited_plan, subscriptions.credited_plan),
          price_id = excluded.price_id,
          status = excluded.status,
          current_period_start = excluded.current_period_start,
@@ -245,6 +272,7 @@ async function upsertSubscriptionRow(
       params.userId,
       params.customerId,
       params.planId,
+      params.creditedPlan ?? null,
       params.priceId,
       params.status,
       params.periodStartMs,
@@ -260,18 +288,76 @@ async function extractInvoicePaymentDetails(
   invoiceId: string,
 ): Promise<{ paymentIntentId: string | null; chargeId: string | null; cardFingerprint: string | null }> {
   try {
-    const list = await stripe.invoicePayments.list({ invoice: invoiceId, status: 'paid' });
+    const list = await stripe.invoicePayments.list({
+      invoice: invoiceId,
+      status: 'paid',
+      expand: ['data.payment.payment_intent.payment_method', 'data.payment.charge'],
+    });
     const first = asObj(list.data[0]);
     const payment = asObj(first?.payment);
     const piObj = asObj(payment?.payment_intent);
+    const chargeObj = payment?.charge;
     return {
       paymentIntentId: extractId(payment?.payment_intent),
-      chargeId: extractId(piObj?.latest_charge),
-      cardFingerprint: extractCardFingerprint(piObj),
+      chargeId: extractId(piObj?.latest_charge) ?? extractId(chargeObj),
+      cardFingerprint: extractCardFingerprint(piObj) ?? extractCardFingerprint(chargeObj),
     };
   } catch {
     return { paymentIntentId: null, chargeId: null, cardFingerprint: null };
   }
+}
+
+async function grantSubscriptionInvoiceCredits(params: {
+  env: WorkerEnv;
+  userId: string;
+  invoiceId: string;
+  billingReason: string;
+  previousCreditedPlanId: string | null;
+  newPlanId: string;
+  newPlanMonthlyMicro: number;
+  periodEndMs: number;
+  now: number;
+}): Promise<number> {
+  const {
+    env,
+    userId,
+    invoiceId,
+    billingReason,
+    previousCreditedPlanId,
+    newPlanId,
+    newPlanMonthlyMicro,
+    periodEndMs,
+    now,
+  } = params;
+  const ledger = env.CREDIT_LEDGER!.getByName(userId);
+  if (billingReason === 'subscription_update') {
+    const oldPlan = getPlanById(previousCreditedPlanId);
+    const deltaMicro =
+      oldPlan && newPlanMonthlyMicro > oldPlan.monthlyCreditsMicro
+        ? newPlanMonthlyMicro - oldPlan.monthlyCreditsMicro
+        : 0;
+    if (deltaMicro > 0) {
+      await ledger.grantCredits({
+        txId: `stripe_inv:${invoiceId}`,
+        kind: 'sub_upgrade',
+        subDeltaMicro: deltaMicro,
+        subExpiresAt: periodEndMs,
+        metadata: { invoiceId, fromPlan: oldPlan?.id, toPlan: newPlanId },
+        now,
+      });
+    }
+    return deltaMicro;
+  }
+
+  await ledger.grantCredits({
+    txId: `stripe_inv:${invoiceId}`,
+    kind: 'sub_grant',
+    subSetMicro: newPlanMonthlyMicro,
+    subExpiresAt: periodEndMs,
+    metadata: { invoiceId, planId: newPlanId, billingReason },
+    now,
+  });
+  return newPlanMonthlyMicro;
 }
 
 async function handleInvoicePaid(
@@ -296,15 +382,48 @@ async function handleInvoicePaid(
   if (!plan || !priceId) return;
 
   const subStatus = asString(sub.status) ?? 'active';
-  const prevSub = await env.DB.prepare('SELECT plan FROM subscriptions WHERE stripe_subscription_id = ?')
+  const prevSub = await env.DB.prepare(
+    'SELECT plan, credited_plan FROM subscriptions WHERE stripe_subscription_id = ?',
+  )
     .bind(subId)
-    .first<{ plan: string }>();
+    .first<{ plan: string; credited_plan: string | null }>();
+
+  if (subStatus !== 'active') {
+    await upsertSubscriptionRow(env.DB, {
+      subId,
+      userId,
+      customerId,
+      planId: plan.id,
+      priceId,
+      status: subStatus,
+      periodStartMs,
+      periodEndMs,
+      cancelAtPeriodEnd: sub.cancel_at_period_end === true,
+      now,
+    });
+    return;
+  }
+
+  // Grant credits in DO BEFORE updating `credited_plan` in D1 so retries preserve upgrade delta.
+  const billingReason = asString(invoice.billing_reason) ?? 'subscription_create';
+  const grantedMicro = await grantSubscriptionInvoiceCredits({
+    env,
+    userId,
+    invoiceId,
+    billingReason,
+    previousCreditedPlanId: prevSub?.credited_plan ?? prevSub?.plan ?? null,
+    newPlanId: plan.id,
+    newPlanMonthlyMicro: plan.monthlyCreditsMicro,
+    periodEndMs,
+    now,
+  });
 
   await upsertSubscriptionRow(env.DB, {
     subId,
     userId,
     customerId,
     planId: plan.id,
+    creditedPlan: plan.id,
     priceId,
     status: subStatus,
     periodStartMs,
@@ -313,45 +432,11 @@ async function handleInvoicePaid(
     now,
   });
 
-  const amountPaid = Math.max(0, Number(invoice.amount_paid ?? 0));
-  if (subStatus !== 'active') return;
-
   await env.DB.prepare('UPDATE users SET plan = ?, updated_at = ? WHERE id = ?')
     .bind(plan.id, now, userId)
     .run();
 
-  const billingReason = asString(invoice.billing_reason) ?? 'subscription_create';
-  let grantedMicro = 0;
-
-  if (billingReason === 'subscription_update') {
-    const oldPlan = getPlanById(prevSub?.plan);
-    const deltaMicro =
-      oldPlan && plan.monthlyCreditsMicro > oldPlan.monthlyCreditsMicro
-        ? plan.monthlyCreditsMicro - oldPlan.monthlyCreditsMicro
-        : 0;
-    if (deltaMicro > 0) {
-      grantedMicro = deltaMicro;
-      await env.CREDIT_LEDGER.getByName(userId).grantCredits({
-        txId: `stripe_inv:${invoiceId}`,
-        kind: 'sub_upgrade',
-        subDeltaMicro: deltaMicro,
-        subExpiresAt: periodEndMs,
-        metadata: { invoiceId, fromPlan: oldPlan?.id, toPlan: plan.id },
-        now,
-      });
-    }
-  } else {
-    grantedMicro = plan.monthlyCreditsMicro;
-    await env.CREDIT_LEDGER.getByName(userId).grantCredits({
-      txId: `stripe_inv:${invoiceId}`,
-      kind: 'sub_grant',
-      subSetMicro: plan.monthlyCreditsMicro,
-      subExpiresAt: periodEndMs,
-      metadata: { invoiceId, planId: plan.id, billingReason },
-      now,
-    });
-  }
-
+  const amountPaid = Math.max(0, Number(invoice.amount_paid ?? 0));
   const paymentMeta = await extractInvoicePaymentDetails(stripe, invoiceId);
   const paymentId = paymentMeta.paymentIntentId ?? `inv:${invoiceId}`;
   await recordPaymentRow(env.DB, {
@@ -513,25 +598,14 @@ async function handleChargeRefunded(
 
   const isFullRefund = amountRefunded >= Number(payment.amount_cents);
   const clawbackMicro = isFullRefund
-    ? Math.max(
-        0,
-        Number(payment.credits_micro) -
-          Math.floor(
-            (Number(payment.amount_refunded_cents) / Number(payment.amount_cents)) *
-              Number(payment.credits_micro),
-          ),
-      )
+    ? computeUnrefundedCreditsMicro(payment)
     : Math.min(
         Number(payment.credits_micro),
         Math.ceil((deltaRefunded / Number(payment.amount_cents)) * Number(payment.credits_micro)),
       );
 
-  await env.DB.prepare(
-    'UPDATE payments SET amount_refunded_cents = ?, status = ?, updated_at = ? WHERE id = ?',
-  )
-    .bind(amountRefunded, isFullRefund ? 'refunded' : 'partially_refunded', now, payment.id)
-    .run();
-
+  // Run idempotent DO clawback BEFORE updating D1 `amount_refunded_cents` so a transient DO failure
+  // lets Stripe retry without losing the refund delta.
   await env.CREDIT_LEDGER.getByName(payment.user_id).clawbackCredits({
     txId: `refund:${chargeId}:${amountRefunded}`,
     kind: 'refund',
@@ -540,6 +614,12 @@ async function handleChargeRefunded(
     metadata: { chargeId, deltaRefundedCents: deltaRefunded },
     now,
   });
+
+  await env.DB.prepare(
+    'UPDATE payments SET amount_refunded_cents = ?, status = ?, updated_at = ? WHERE id = ?',
+  )
+    .bind(amountRefunded, isFullRefund ? 'refunded' : 'partially_refunded', now, payment.id)
+    .run();
 
   await cancelPendingReferralForPayment(env.DB, payment.id, now);
 }
@@ -557,19 +637,24 @@ async function handleDisputeOrFraudCreated(
   const payment = await findPaymentForCharge(env.DB, stripe, chargeId, paymentIntentId);
   if (!payment) return;
 
+  const unrefundedCredits = computeUnrefundedCreditsMicro(payment);
+  const ledger = env.CREDIT_LEDGER.getByName(payment.user_id);
+
+  // Payment-scoped txId prevents early_fraud_warning + charge.dispute.created from clawing back 2x.
+  await ledger.clawbackCredits({
+    txId: `dispute_payment:${payment.id}`,
+    kind: 'dispute',
+    amountMicro: unrefundedCredits,
+    targetBucket: payment.kind === 'topup' ? 'topup' : 'sub',
+    freezeAccount: true,
+    metadata: { disputeId: eventObjId, paymentId: payment.id, ...(chargeId ? { chargeId } : {}) },
+    now,
+  });
+  await ledger.setFrozen(true, now);
+
   await env.DB.prepare(`UPDATE payments SET status = 'disputed', updated_at = ? WHERE id = ?`)
     .bind(now, payment.id)
     .run();
-
-  await env.CREDIT_LEDGER.getByName(payment.user_id).clawbackCredits({
-    txId: `dispute:${eventObjId}`,
-    kind: 'dispute',
-    amountMicro: Number(payment.credits_micro),
-    targetBucket: payment.kind === 'topup' ? 'topup' : 'sub',
-    freezeAccount: true,
-    metadata: { disputeId: eventObjId, ...(chargeId ? { chargeId } : {}) },
-    now,
-  });
 
   await cancelPendingReferralForPayment(env.DB, payment.id, now);
 }
@@ -588,20 +673,29 @@ async function handleDisputeClosed(
   if (!payment || !disputeId) return;
 
   const ledger = env.CREDIT_LEDGER.getByName(payment.user_id);
-  const restoreAmount = Number(payment.credits_micro);
+  const restoreAmount = computeUnrefundedCreditsMicro(payment);
+  // Always restore won disputes to non-expiring `topup_balance` so 30-75d old subscription
+  // disputes don't immediately vanish on next read and any negative top-up debt is cleared.
   await ledger.grantCredits({
-    txId: `dispute_won:${disputeId}`,
+    txId: `dispute_won_payment:${payment.id}`,
     kind: 'dispute_restore',
-    ...(payment.kind === 'topup'
-      ? { topupDeltaMicro: restoreAmount }
-      : { subDeltaMicro: restoreAmount }),
-    metadata: { disputeId },
+    topupDeltaMicro: restoreAmount,
+    metadata: { disputeId, paymentId: payment.id },
     now,
   });
-  await ledger.setFrozen(false, now);
+
   await env.DB.prepare(`UPDATE payments SET status = 'paid', updated_at = ? WHERE id = ?`)
     .bind(now, payment.id)
     .run();
+
+  const remainingDispute = await env.DB.prepare(
+    `SELECT id FROM payments WHERE user_id = ? AND status = 'disputed' LIMIT 1`,
+  )
+    .bind(payment.user_id)
+    .first<{ id: string }>();
+  if (!remainingDispute) {
+    await ledger.setFrozen(false, now);
+  }
 }
 
 async function dispatchStripeEvent(
@@ -662,10 +756,16 @@ export async function handleStripeWebhook(request: Request, env: WorkerEnv): Pro
     return errorResponse(400, 'INVALID_SIGNATURE', 'Missing Stripe-Signature header.');
   }
 
-  const rawBody = await request.text();
+  const raw = await readRequestTextCapped(request, MAX_STRIPE_WEBHOOK_BYTES);
+  if (!raw.ok) {
+    return raw.reason === 'too_large'
+      ? errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Webhook payload exceeds size limit.')
+      : errorResponse(400, 'INVALID_BODY', 'Could not read webhook body.');
+  }
+
   let event: { id: string; type: string; data: { object: unknown } };
   try {
-    event = await verifyStripeWebhookEvent(rawBody, signature, webhookSecret);
+    event = await verifyStripeWebhookEvent(raw.text, signature, webhookSecret);
   } catch {
     return errorResponse(400, 'INVALID_SIGNATURE', 'Invalid Stripe webhook signature.');
   }

@@ -89,7 +89,8 @@ const estimatedChapters = computed(() =>
 
 const monthlySubtitle = computed(() => {
   const sub = props.summary.subscription;
-  if (sub && sub.currentPeriodEnd > 0) {
+  const hasActiveSub = sub !== null && ['active', 'trialing', 'past_due'].includes(sub.status);
+  if (hasActiveSub && sub.currentPeriodEnd > 0) {
     const date = new Date(sub.currentPeriodEnd).toLocaleDateString(locale.value);
     return sub.cancelAtPeriodEnd
       ? t('authUi.billing.cancelAtPeriodEndNotice', { date })

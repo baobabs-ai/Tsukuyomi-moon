@@ -325,4 +325,52 @@ describe('PublishService & PublishNovelDialog (Admin-only saltstories publisher)
 
     expect(await compressCoverToWebP('https://example.com/broken.jpg')).toBeNull();
   });
+
+  it('preserves originalTitle from book.title when admin edits title to English for bilingual publishing', async () => {
+    const book = { ...makeBook(), title: '月夜酒馆' };
+    vi.spyOn(ChapterContentService, 'loadChapterContentsBatch').mockResolvedValue(new Map());
+    vi.spyOn(PublishService, 'getStatus').mockResolvedValue({
+      configured: true,
+      targetRepo: 'baobabs-ai/saltstories',
+      baseBranch: 'main',
+      record: null,
+    });
+    const publishSpy = vi.spyOn(PublishService, 'publishNovel').mockResolvedValue({
+      ok: true,
+      slug: 'moonlit-tavern',
+      prNumber: 77,
+      prUrl: 'https://github.com/baobabs-ai/saltstories/pull/77',
+      branchName: 'publish/novel-moonlit-tavern-1',
+      filesCreated: ['content/en/novels/moonlit-tavern/_index.md'],
+      publishedChapterIds: ['ch-1'],
+    });
+
+    app = createApp({
+      setup: () => () => h(PublishNovelDialog, { visible: true, book }),
+    });
+    app
+      .use(createPinia())
+      .use(createI18n({ legacy: false, locale: 'en-US', messages }))
+      .use(PrimeVue)
+      .mount(document.body.appendChild(document.createElement('div')));
+    await flush();
+
+    const titleInput = document.querySelector<HTMLInputElement>('#publish-novel-title')!;
+    titleInput.value = 'Moonlit Tavern';
+    titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    const submitBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Create Publish PR'),
+    );
+    submitBtn!.click();
+    await flush();
+
+    expect(publishSpy).toHaveBeenCalledTimes(1);
+    expect(publishSpy.mock.calls[0]?.[0]).toMatchObject({
+      title: 'Moonlit Tavern',
+      originalTitle: '月夜酒馆',
+      slug: 'moonlit-tavern',
+    });
+  });
 });

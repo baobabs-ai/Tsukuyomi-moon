@@ -110,7 +110,7 @@ export type ReserveHoldResult =
     }
   | {
       ok: false;
-      reason: 'frozen' | 'insufficient_credits' | 'already_settled';
+      reason: 'frozen' | 'insufficient_credits' | 'already_settled' | 'invalid_amount';
       requiredMicro: number;
       balance: WalletSnapshot;
     };
@@ -123,7 +123,7 @@ export interface SettleHoldInput {
 }
 
 export interface SettleHoldResult {
-  ok: true;
+  ok: boolean;
   alreadySettled: boolean;
   chargedMicro: number;
   balance: WalletSnapshot;
@@ -142,7 +142,7 @@ export interface GrantCreditsInput {
 }
 
 export interface GrantCreditsResult {
-  ok: true;
+  ok: boolean;
   alreadyApplied: boolean;
   balance: WalletSnapshot;
 }
@@ -158,7 +158,7 @@ export interface ClawbackCreditsInput {
 }
 
 export interface ClawbackCreditsResult {
-  ok: true;
+  ok: boolean;
   alreadyApplied: boolean;
   balance: WalletSnapshot;
 }
@@ -326,6 +326,7 @@ export interface PublishedNovelRecordDto {
   bookId: string;
   slug: string;
   repo: string;
+  coverPath: string | null;
   lastPrNumber: number | null;
   lastPrUrl: string | null;
   publishedChapterIds: string[];

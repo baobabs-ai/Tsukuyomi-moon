@@ -4,7 +4,7 @@ const MICROCREDITS_PER_USD = 1_000_000;
 const DEFAULT_COST_MULTIPLIER = 1.35;
 const MIN_HOLD_MICRO = 1_000; // 1 credit minimum hold
 const MAX_HOLD_MICRO = 5_000_000; // $5 single-request safety cap
-const MAX_ESTIMATED_OUTPUT_TOKENS = 32_768;
+export const MAX_ESTIMATED_OUTPUT_TOKENS = 32_768;
 
 /**
  * Curated OpenRouter model catalog for Salted Fish Managed AI.

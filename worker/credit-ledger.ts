@@ -193,6 +193,14 @@ export class CreditLedgerCore implements CreditLedgerRpc {
 
   async reserveHold(input: ReserveHoldInput): Promise<ReserveHoldResult> {
     const now = input.now ?? Date.now();
+    if (!Number.isFinite(input.estimatedMicro) || input.estimatedMicro <= 0) {
+      return {
+        ok: false,
+        reason: 'invalid_amount',
+        requiredMicro: 0,
+        balance: await this.getBalance(now),
+      };
+    }
     const ttlMs = input.ttlMs ?? DEFAULT_HOLD_TTL_MS;
     const requiredMicro = Math.max(1, Math.ceil(input.estimatedMicro));
 
@@ -275,6 +283,14 @@ export class CreditLedgerCore implements CreditLedgerRpc {
 
   async settleHold(input: SettleHoldInput): Promise<SettleHoldResult> {
     const now = input.now ?? Date.now();
+    if (!Number.isFinite(input.actualMicro) || input.actualMicro < 0) {
+      return {
+        ok: false,
+        alreadySettled: false,
+        chargedMicro: 0,
+        balance: await this.getBalance(now),
+      };
+    }
     const txId = `hold:${input.holdId}`;
     const charge = Math.max(0, Math.ceil(input.actualMicro));
 
@@ -413,19 +429,27 @@ export class CreditLedgerCore implements CreditLedgerRpc {
     });
   }
 
-  grantCredits(input: GrantCreditsInput): Promise<GrantCreditsResult> {
+  async grantCredits(input: GrantCreditsInput): Promise<GrantCreditsResult> {
     const now = input.now ?? Date.now();
-    const res = this.runIdempotentMutation(input.txId, now, (wallet) => {
-      const starterDelta = Math.trunc(input.starterDeltaMicro ?? 0);
-      const topupDelta = Math.trunc(input.topupDeltaMicro ?? 0);
+    const rawStarter = input.starterDeltaMicro ?? 0;
+    const rawTopup = input.topupDeltaMicro ?? 0;
+    const rawSubDelta = input.subDeltaMicro ?? 0;
+    if (
+      !Number.isFinite(rawStarter) ||
+      !Number.isFinite(rawTopup) ||
+      !Number.isFinite(rawSubDelta) ||
+      (input.subSetMicro !== undefined && !Number.isFinite(input.subSetMicro)) ||
+      (input.subExpiresAt !== undefined && !Number.isFinite(input.subExpiresAt))
+    ) {
+      return { ok: false, alreadyApplied: false, balance: await this.getBalance(now) };
+    }
+    return this.runIdempotentMutation(input.txId, now, (wallet) => {
+      const nextStarter = Math.max(0, wallet.starter_balance + Math.trunc(rawStarter));
+      const nextTopup = wallet.topup_balance + Math.trunc(rawTopup);
       const nextSub =
         input.subSetMicro !== undefined
           ? Math.max(0, Math.trunc(input.subSetMicro))
-          : Math.max(0, wallet.sub_balance + Math.trunc(input.subDeltaMicro ?? 0));
-      const subDelta =
-        input.subSetMicro !== undefined
-          ? nextSub - wallet.sub_balance
-          : Math.trunc(input.subDeltaMicro ?? 0);
+          : Math.max(0, wallet.sub_balance + Math.trunc(rawSubDelta));
       const nextSubExpiresAt =
         input.subExpiresAt !== undefined
           ? Math.max(0, Math.trunc(input.subExpiresAt))
@@ -433,26 +457,29 @@ export class CreditLedgerCore implements CreditLedgerRpc {
       return {
         nextWallet: {
           ...wallet,
-          starter_balance: Math.max(0, wallet.starter_balance + starterDelta),
+          starter_balance: nextStarter,
           sub_balance: nextSub,
           sub_expires_at: nextSubExpiresAt,
-          topup_balance: wallet.topup_balance + topupDelta,
+          topup_balance: nextTopup,
         },
         kind: input.kind,
-        starterDelta,
-        subDelta,
-        topupDelta,
+        // Record actual clamped deltas (`next - prev`) so double-entry ledger sum matches wallet state.
+        starterDelta: nextStarter - wallet.starter_balance,
+        subDelta: nextSub - wallet.sub_balance,
+        topupDelta: nextTopup - wallet.topup_balance,
         metadata: input.metadata ?? {},
       };
     });
-    return Promise.resolve(res);
   }
 
-  clawbackCredits(input: ClawbackCreditsInput): Promise<ClawbackCreditsResult> {
+  async clawbackCredits(input: ClawbackCreditsInput): Promise<ClawbackCreditsResult> {
     const now = input.now ?? Date.now();
+    if (!Number.isFinite(input.amountMicro) || input.amountMicro < 0) {
+      return { ok: false, alreadyApplied: false, balance: await this.getBalance(now) };
+    }
     const amount = Math.max(0, Math.ceil(input.amountMicro));
     const bucket = input.targetBucket ?? 'auto';
-    const res = this.runIdempotentMutation(input.txId, now, (wallet) => {
+    return this.runIdempotentMutation(input.txId, now, (wallet) => {
       let starterDrain = 0;
       let subDrain = 0;
       let topupDrain = 0;
@@ -480,7 +507,6 @@ export class CreditLedgerCore implements CreditLedgerRpc {
         metadata: input.metadata ?? {},
       };
     });
-    return Promise.resolve(res);
   }
 
   setFrozen(frozen: boolean, now = Date.now()): Promise<WalletSnapshot> {
