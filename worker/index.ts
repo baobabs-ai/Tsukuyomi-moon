@@ -10,7 +10,7 @@ async function handleApiRequest(request: Request, url: URL, env: WorkerEnv): Pro
   const csrfError = assertSameOrigin(request);
   if (csrfError) return csrfError;
 
-  const scraperResponse = await handleScraperProxyRoute(request, url);
+  const scraperResponse = await handleScraperProxyRoute(request, url, env);
   if (scraperResponse) return scraperResponse;
 
   if (url.pathname.startsWith('/api/auth/')) {

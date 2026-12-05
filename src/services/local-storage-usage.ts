@@ -96,12 +96,28 @@ async function readBrowserStorageEstimate(): Promise<{
   try {
     const estimate = await navigator.storage.estimate();
     return {
-      usage: typeof estimate.usage === 'number' && Number.isFinite(estimate.usage) ? estimate.usage : null,
-      quota: typeof estimate.quota === 'number' && Number.isFinite(estimate.quota) ? estimate.quota : null,
+      usage:
+        typeof estimate.usage === 'number' && Number.isFinite(estimate.usage)
+          ? estimate.usage
+          : null,
+      quota:
+        typeof estimate.quota === 'number' && Number.isFinite(estimate.quota)
+          ? estimate.quota
+          : null,
     };
   } catch {
     return { usage: null, quota: null };
   }
+}
+
+/**
+ * Fast, non-blocking local storage estimate using `navigator.storage.estimate()`.
+ * Suitable for always-mounted UI chrome (e.g. SidebarStoragePill); use `getLocalStorageUsage()`
+ * only in Settings when an itemized IndexedDB bucket breakdown is requested.
+ */
+export async function estimateLocalStorageBytes(): Promise<number | null> {
+  const { usage } = await readBrowserStorageEstimate();
+  return usage;
 }
 
 /**
@@ -122,10 +138,7 @@ export async function getLocalStorageUsage(): Promise<LocalStorageUsageReport> {
   ]);
 
   const measuredTotalBytes =
-    booksAndChapters.bytes +
-    memoriesAndIndexes.bytes +
-    aiHistoryAndLogs.bytes +
-    cachedModels.bytes;
+    booksAndChapters.bytes + memoriesAndIndexes.bytes + aiHistoryAndLogs.bytes + cachedModels.bytes;
 
   return {
     browserUsageBytes: estimate.usage,

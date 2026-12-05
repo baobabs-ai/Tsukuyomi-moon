@@ -79,7 +79,7 @@ watch(
     </aside>
 
     <!-- 中：正文 -->
-    <main class="ht-main">
+    <div class="ht-main">
       <!-- 顶部工具栏：竖屏显示「文档 / 目录」切换按钮 + 面包屑；横屏隐藏 -->
       <div class="ht-toolbar">
         <button
@@ -134,7 +134,7 @@ watch(
           <article class="doc-content" v-html="ctx.content.value" @click="ctx.handleContentClick" />
         </div>
       </div>
-    </main>
+    </div>
 
     <!-- 右：目录（TOC） -->
     <aside v-if="hasToc" class="ht-toc">

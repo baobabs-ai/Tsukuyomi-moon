@@ -9,10 +9,13 @@ import { getAssetUrl } from 'src/utils';
 import { APP_NAME } from 'src/constants/app';
 import { isNavTabEnabled } from 'src/constants/features';
 import { useIssueReportUrl } from 'src/composables/useIssueReportUrl';
+import { useAuthStore } from 'src/stores/auth';
 
 type Item = { id: MainNavTab; icon: string; label: string };
 
-// 主导航（首页 · 书库 · AI 导入 · AI 模型）在顶部，反馈问题 / 帮助 / 设置固定在底部。
+const authStore = useAuthStore();
+
+// 主导航（首页 · 书库 · AI 导入 · AI 模型）在顶部，反馈问题 / 管理后台 / 帮助 / 设置固定在底部。
 const primaryItems = computed(() =>
   (
     [
@@ -25,8 +28,11 @@ const primaryItems = computed(() =>
   ).filter((item) => isNavTabEnabled(item.id)),
 );
 
-// 底部工具项：帮助 · 设置
+// 底部工具项：管理后台（仅管理员） · 帮助 · 设置
 const secondaryItems = computed<Item[]>(() => [
+  ...(authStore.user?.isAdmin === true
+    ? [{ id: 'admin' as const, icon: 'pi-shield', label: i18nT('authUi.admin.navLabel') }]
+    : []),
   { id: 'help', icon: 'pi-question-circle', label: i18nT('libraryUi.help') },
   { id: 'settings', icon: 'pi-cog', label: i18nT('libraryUi.settings') },
 ]);

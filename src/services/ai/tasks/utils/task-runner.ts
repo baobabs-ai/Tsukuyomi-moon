@@ -95,8 +95,7 @@ export interface ToolCallLoopConfig {
    * 用于实时更新 UI，不等待整个循环完成
    */
   onParagraphsExtracted?:
-    | ((paragraphs: { id: string; translation: string }[]) => void | Promise<void>)
-    | undefined;
+    ((paragraphs: { id: string; translation: string }[]) => void | Promise<void>) | undefined;
   /**
    * 标题翻译提取回调：每当从 AI 响应中提取到标题翻译时立即调用
    */
@@ -218,6 +217,7 @@ class TaskLoopSession {
   private consecutivePlanningCount = 0;
   private consecutiveWorkingCount = 0;
   private consecutiveReviewCount = 0;
+  private fastTitleReminderCount = 0;
   private toolCallCounts = new Map<string, number>();
 
   // Tool call results tracking (for new tool-based approach)
@@ -343,6 +343,10 @@ class TaskLoopSession {
     if (result.toolCalls && result.toolCalls.length > 0) {
       await this.processToolCalls(result, result.text);
       if (this.config.fastMode && this.getCompleteness().allComplete) {
+        if (this.maybePromptForFastModeTitle()) {
+          this.injectTodoContext();
+          return { shouldContinue: true };
+        }
         this.finishFastMode();
         return { shouldContinue: false, shouldBreak: true };
       }
@@ -860,6 +864,36 @@ class TaskLoopSession {
       : verifyParagraphCompleteness(paragraphIds, this.accumulatedParagraphs);
   }
 
+  private needsFastModeTitleTranslation(): boolean {
+    return (
+      this.config.fastMode === true &&
+      this.config.taskType === 'translation' &&
+      (this.config.chunkIndex ?? 0) === 0 &&
+      Boolean(this.config.chapterTitle?.trim()) &&
+      this.allowedToolNames.has('update_chapter_title') &&
+      !this.titleTranslation
+    );
+  }
+
+  /**
+   * When Fast Mode receives all paragraphs on chunk 0 before `update_chapter_title` has been
+   * called, send at most one concise reminder so the chapter title is not dropped while still
+   * bounding the loop cleanly if a model ignores the reminder.
+   */
+  private maybePromptForFastModeTitle(): boolean {
+    if (!this.needsFastModeTitleTranslation() || this.fastTitleReminderCount >= 1) {
+      return false;
+    }
+    this.fastTitleReminderCount += 1;
+    this.config.history.push({
+      role: 'user',
+      content: agentText('aiContext.fastTitleInstruction', {
+        title: this.config.chapterTitle ?? '',
+      }).trim(),
+    });
+    return true;
+  }
+
   private finishFastMode(): void {
     const prev = this.currentStatus;
     this.trackStatusDuration(prev, 'end');
@@ -877,6 +911,9 @@ class TaskLoopSession {
     const verification = this.getCompleteness();
 
     if (fastMode && verification.allComplete) {
+      if (this.maybePromptForFastModeTitle()) {
+        return { shouldContinue: true };
+      }
       this.finishFastMode();
       return { shouldContinue: false, shouldBreak: true };
     }

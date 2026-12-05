@@ -28,6 +28,8 @@ import {
   stripAppSettingsCredentials,
   stripAppSettingsLocalFields,
   stripNovelLocalFields,
+  stripNovelOversizedInlineCover,
+  stripOversizedInlineCoverHistory,
 } from 'src/utils/sync-strip';
 import { SyncType, type SyncConfig } from 'src/models/sync';
 import type { Memory } from 'src/models/memory';
@@ -299,7 +301,7 @@ export function useSyncExecutor() {
   const buildLocalSyncBundle = async (config: SyncConfig, localState?: SyncLocalState) => {
     // 先修剪本地 deleted*Ids；buildLocalManifest 会再做一次墓碑级过滤兜底。
     try {
-      await settingsStore.cleanupOldDeletionRecords();
+      await settingsStore.cleanupOldDeletionRecords(undefined, config.syncType);
     } catch (error) {
       console.warn('[useSyncExecutor] 修剪过期删除记录失败，继续上传:', error);
     }
@@ -312,18 +314,26 @@ export function useSyncExecutor() {
     );
     const rawMemoriesByBook = await collectMemoriesByBook();
 
+    const isCloud = freshConfig.syncType === SyncType.Cloud;
     // 深拷贝为上传用的普通数据，让哈希与上传共用同一份快照，保留 Date 类型。
     // 仅浅拷贝会保留 Pinia 内嵌对象的引用，伪 CAS 等待期间的编辑可能使正文与哈希不一致。
-    const novelsWithContent = cloneDeep(novelsLoaded.map(stripNovelLocalFields));
+    // Cloud Sync strips >64 KiB inline base64 covers BEFORE computing localManifest so manifest
+    // hashes always match the stripped R2 blobs.
+    const strippedNovels = novelsLoaded.map(stripNovelLocalFields);
+    const novelsWithContent = cloneDeep(
+      isCloud ? strippedNovels.map(stripNovelOversizedInlineCover) : strippedNovels,
+    );
     const memoriesByBook = cloneDeep(normalizeMemoriesForSync(rawMemoriesByBook));
-    const isCloud = freshConfig.syncType === SyncType.Cloud;
     const sortedModels = sortAIModelsById(aiModelsStore.models);
     const strippedSettings = stripAppSettingsLocalFields(settingsStore.getAllSettings());
     // Cloud Sync is bring-your-own-key: credentials are removed before hashing AND upload.
     const aiModelsForSync = cloneDeep(
       isCloud ? sortedModels.map(stripAIModelCredentials) : sortedModels,
     );
-    const coverHistoryForSync = cloneDeep(sortCoversById(coverHistoryStore.covers));
+    const sortedCovers = sortCoversById(coverHistoryStore.covers);
+    const coverHistoryForSync = cloneDeep(
+      isCloud ? stripOversizedInlineCoverHistory(sortedCovers) : sortedCovers,
+    );
     const appSettingsForSync = cloneDeep(
       isCloud ? stripAppSettingsCredentials(strippedSettings) : strippedSettings,
     );
@@ -438,8 +448,7 @@ export function useSyncExecutor() {
     | {
         ok: true;
         result:
-          | Awaited<ReturnType<typeof gistSyncService.downloadFromGistWithManifest>>
-          | undefined;
+          Awaited<ReturnType<typeof gistSyncService.downloadFromGistWithManifest>> | undefined;
       }
     | { ok: false }
   > => {
@@ -540,9 +549,10 @@ export function useSyncExecutor() {
 
     // 清空 knownRemoteHashes/Entries，使后续 uploadToGistIncremental 将所有条目视为新增
     try {
-      await settingsStore.updateLastRemoteETag(downloadResult.remoteETag);
-      await settingsStore.updateKnownRemoteHashes({});
-      await settingsStore.updateKnownRemoteEntries({});
+      const targetType = config.syncType;
+      await settingsStore.updateLastRemoteETag(downloadResult.remoteETag, targetType);
+      await settingsStore.updateKnownRemoteHashes({}, targetType);
+      await settingsStore.updateKnownRemoteEntries({}, targetType);
     } catch (error) {
       console.error('[useSyncExecutor] 保存迁移状态失败:', error);
     }
@@ -559,17 +569,28 @@ export function useSyncExecutor() {
   /**
    * 阶段 2：应用 changedEntries 并持久化已知远端状态。失败时调用 onError 并返回 false。
    */
-  const persistDownloadedManifest = async (downloadResult: DownloadResultActive) => {
+  const persistDownloadedManifest = async (
+    downloadResult: DownloadResultActive,
+    targetType: SyncType,
+  ) => {
     if (!downloadResult.manifest) return;
-    await settingsStore.updateKnownRemoteHashes(manifestToHashes(downloadResult.manifest));
-    await settingsStore.updateKnownRemoteEntries(manifestToEntries(downloadResult.manifest));
+    await settingsStore.updateKnownRemoteHashes(
+      manifestToHashes(downloadResult.manifest),
+      targetType,
+    );
+    await settingsStore.updateKnownRemoteEntries(
+      manifestToEntries(downloadResult.manifest),
+      targetType,
+    );
     await settingsStore.updateKnownRemoteSchemaVersion(
       effectiveSchemaVersion(downloadResult.manifest),
+      targetType,
     );
   };
 
   const runApplyPhase = async (
     downloadResult: DownloadResultActive,
+    targetType: SyncType,
     prefixMsg: (m: string) => string,
     onError: SyncExecutorOptions['onError'],
     report: SyncMergeReport,
@@ -590,10 +611,10 @@ export function useSyncExecutor() {
       if (downloadResult.deletedEntries.length > 0) {
         await SyncDataService.applyRemoteDeletions(downloadResult.deletedEntries);
       }
-      await persistDownloadedManifest(downloadResult);
-      await settingsStore.updateKnownRemoteTombstones(downloadResult.remoteTombstones);
+      await persistDownloadedManifest(downloadResult, targetType);
+      await settingsStore.updateKnownRemoteTombstones(downloadResult.remoteTombstones, targetType);
       // 最后推进 ETag；前面的下载、应用或持久化失败时，下一轮仍会重拉远端。
-      await settingsStore.updateLastRemoteETag(downloadResult.remoteETag);
+      await settingsStore.updateLastRemoteETag(downloadResult.remoteETag, targetType);
     } catch (error) {
       const errorMsg = errText(error, 'applyUnknown');
       console.error('[useSyncExecutor] 应用失败:', errorMsg);
@@ -777,7 +798,7 @@ export function useSyncExecutor() {
       if (uploadResult.gistId) {
         await settingsStore.setGistId(uploadResult.gistId);
       }
-      await settingsStore.updateLastSyncTime(syncSnapshotTime);
+      await settingsStore.updateLastSyncTime(syncSnapshotTime, latestConfig.syncType);
       await recordSyncedStructureBaselines(bundle, 'all');
       settingsStore.updateSyncProgress({
         stage: 'finalizing',
@@ -798,6 +819,7 @@ export function useSyncExecutor() {
    * 同步完全成功后写入章节结构基准：逐章节确认所在正文组的哈希与最终远端一致，
    * 不能仅凭书籍元数据一致就认定正文已同步。用 bundle（上传时序列化的那份数据）计算，
    * 不读取当前本地数据，避免上传期间的本地修改被误记为远端结构。
+   *
    * 覆盖两种情况：上传成功（远端哈希 = 本次上传的 manifest），以及无需上传时
    * 为本地与远端逐字一致、但升级前还没有基准的书补写。
    * `remoteHashes` 为 'all' 表示整个 bundle 都已上传（首次创建 Gist）。
@@ -825,6 +847,7 @@ export function useSyncExecutor() {
   const confirmLocalCheckpoint = async (
     bundle: Awaited<ReturnType<typeof buildLocalSyncBundle>>,
     baselinesRecorded: boolean,
+    configOverride?: SyncConfig,
   ): Promise<void> => {
     if (
       !baselinesRecorded ||
@@ -833,7 +856,7 @@ export function useSyncExecutor() {
     )
       return;
     try {
-      const config = resolveConfig();
+      const config = resolveConfig(configOverride);
       const hashes = manifestToHashes(bundle.localManifest);
       if (canonicalStringify(hashes) !== canonicalStringify(config.knownRemoteHashes ?? {})) return;
       const input = {
@@ -845,11 +868,14 @@ export function useSyncExecutor() {
       if (!(await syncLocalStateMatchesPayload(bundle.localState, input, config))) return;
       const current = await captureSyncLocalState(localFingerprintInput(), config);
       if (current?.fingerprint !== bundle.localState.fingerprint) return;
-      await settingsStore.updateLocalSyncCheckpoint({
-        version: 1,
-        fingerprint: current.fingerprint,
-        hashes,
-      });
+      await settingsStore.updateLocalSyncCheckpoint(
+        {
+          version: 1,
+          fingerprint: current.fingerprint,
+          hashes,
+        },
+        config.syncType,
+      );
     } catch (error) {
       console.warn('[useSyncExecutor] 保存本地同步检查点失败，下次使用完整扫描:', error);
     }
@@ -862,22 +888,32 @@ export function useSyncExecutor() {
   const persistUploadState = async (
     uploadResult: Awaited<ReturnType<typeof gistSyncService.uploadToGistIncremental>>,
     syncSnapshotTime: number,
+    targetType: SyncType,
   ): Promise<void> => {
     try {
-      await settingsStore.updateLastRemoteETag(uploadResult.remoteETag);
-      await settingsStore.updateKnownRemoteHashes(manifestToHashes(uploadResult.manifest));
-      await settingsStore.updateKnownRemoteEntries(manifestToEntries(uploadResult.manifest));
-      await settingsStore.updateKnownRemoteSchemaVersion(uploadResult.manifest.schemaVersion);
+      await settingsStore.updateLastRemoteETag(uploadResult.remoteETag, targetType);
+      await settingsStore.updateKnownRemoteHashes(
+        manifestToHashes(uploadResult.manifest),
+        targetType,
+      );
+      await settingsStore.updateKnownRemoteEntries(
+        manifestToEntries(uploadResult.manifest),
+        targetType,
+      );
+      await settingsStore.updateKnownRemoteSchemaVersion(
+        uploadResult.manifest.schemaVersion,
+        targetType,
+      );
       const uploadedTombstones: Record<string, string> = {};
       for (const [k, v] of Object.entries(uploadResult.manifest.tombstones ?? {})) {
         uploadedTombstones[k] = v.deletedAt;
       }
-      await settingsStore.updateKnownRemoteTombstones(uploadedTombstones);
+      await settingsStore.updateKnownRemoteTombstones(uploadedTombstones, targetType);
       // lastSyncTime 必须锚定到本地快照构建时刻：上传期间的本地新增/编辑
       // 不在本次 bundle 中，其 lastEdited 必须大于 lastSyncTime 才能在
       // 下轮合并的"本地独有项"判定中存活
-      await settingsStore.updateLastSyncTime(syncSnapshotTime);
-      await settingsStore.cleanupOldDeletionRecords();
+      await settingsStore.updateLastSyncTime(syncSnapshotTime, targetType);
+      await settingsStore.cleanupOldDeletionRecords(undefined, targetType);
     } catch (error) {
       console.error('[useSyncExecutor] 更新同步状态失败:', error);
     }
@@ -924,12 +960,12 @@ export function useSyncExecutor() {
             );
 
       beginFinalizing(prefixMsg);
-      await persistUploadState(uploadResult, syncSnapshotTime);
+      await persistUploadState(uploadResult, syncSnapshotTime, latestConfig.syncType);
       const baselinesRecorded = await recordSyncedStructureBaselines(
         bundle,
         manifestToHashes(uploadResult.manifest),
       );
-      await confirmLocalCheckpoint(bundle, baselinesRecorded);
+      await confirmLocalCheckpoint(bundle, baselinesRecorded, options.configOverride);
 
       settingsStore.updateSyncProgress({
         stage: 'finalizing',
@@ -962,20 +998,22 @@ export function useSyncExecutor() {
     bundle: Awaited<ReturnType<typeof buildLocalSyncBundle>> | undefined,
     knownHashes: Record<string, string>,
     syncSnapshotTime: number,
+    targetType: SyncType,
+    configOverride: SyncConfig | undefined,
     prefixMsg: (m: string) => string,
     onSuccess: SyncExecutorOptions['onSuccess'],
     restorableItems: RestorableItem[],
   ): Promise<SyncExecutorResult> => {
     beginFinalizing(prefixMsg);
     try {
-      await settingsStore.updateLastSyncTime(syncSnapshotTime);
-      await settingsStore.cleanupOldDeletionRecords();
+      await settingsStore.updateLastSyncTime(syncSnapshotTime, targetType);
+      await settingsStore.cleanupOldDeletionRecords(undefined, targetType);
     } catch (error) {
       console.error('[useSyncExecutor] 更新同步状态失败:', error);
     }
     if (bundle) {
       const baselinesRecorded = await recordSyncedStructureBaselines(bundle, knownHashes);
-      await confirmLocalCheckpoint(bundle, baselinesRecorded);
+      await confirmLocalCheckpoint(bundle, baselinesRecorded, configOverride);
     }
     settingsStore.updateSyncProgress({
       stage: 'finalizing',
@@ -1119,7 +1157,13 @@ export function useSyncExecutor() {
 
     // ── 阶段 2：应用 changedEntries ──
     if (activeDownload && !activeDownload.isInitialRemote) {
-      const applied = await runApplyPhase(activeDownload, prefixMsg, onError, report);
+      const applied = await runApplyPhase(
+        activeDownload,
+        config.syncType,
+        prefixMsg,
+        onError,
+        report,
+      );
       if (!applied) return { success: false, restorableItems: [] };
     }
 
@@ -1141,6 +1185,8 @@ export function useSyncExecutor() {
         undefined,
         knownHashes,
         syncSnapshotTime,
+        latestConfig.syncType,
+        configOverride,
         prefixMsg,
         onSuccess,
         restorableItems,
@@ -1153,6 +1199,8 @@ export function useSyncExecutor() {
         bundle,
         knownHashes,
         syncSnapshotTime,
+        latestConfig.syncType,
+        configOverride,
         prefixMsg,
         onSuccess,
         restorableItems,
@@ -1238,19 +1286,13 @@ export function useSyncExecutor() {
     if (downloadResult.schemaVersionTooNew)
       throw new UnsupportedManifestVersionError(downloadResult.manifest?.schemaVersion ?? 0);
     if (downloadResult.failedEntryKeys?.length)
-      throw new LocalizedError(
-        'FORCE_REMOTE_UNREADABLE',
-        'syncUi.executor.forceRemoteUnreadable',
-      );
+      throw new LocalizedError('FORCE_REMOTE_UNREADABLE', 'syncUi.executor.forceRemoteUnreadable');
     if (downloadResult.needsMigration) {
       const legacy = await gistSyncService.downloadFromGist(forceFetchConfig);
       if (!legacy.success || !legacy.data)
         throw legacy.error
           ? new Error(legacy.error)
-          : new LocalizedError(
-              'FORCE_REMOTE_UNREADABLE',
-              'syncUi.executor.forceRemoteUnreadable',
-            );
+          : new LocalizedError('FORCE_REMOTE_UNREADABLE', 'syncUi.executor.forceRemoteUnreadable');
       remoteBooks = legacy.data.novels ?? [];
     } else {
       remoteBooks = Object.values(downloadResult.changedEntries).flatMap((entry) =>
@@ -1260,6 +1302,41 @@ export function useSyncExecutor() {
     const remoteFilesSnapshot = downloadResult.remoteFilesSnapshot ?? {};
     const remoteETag = downloadResult.remoteETag ?? '';
     return { remoteFilesSnapshot, remoteETag, remoteBooks };
+  };
+
+  const prepareForceBooksForSync = async (
+    config: SyncConfig,
+    novelsForSync: Novel[],
+    remoteBooks: Novel[],
+    operationId: string,
+  ): Promise<Novel[]> => {
+    const targetId =
+      config.syncType === SyncType.Cloud
+        ? (config.syncParams.userId ?? 'cloud')
+        : config.syncParams.gistId;
+    const isCloud = config.syncType === SyncType.Cloud;
+    // Preserve local >64 KiB inline covers when committing force-prepared books back to IndexedDB
+    // and booksStore, while keeping the Cloud upload payload stripped.
+    const localCoversById = new Map(
+      booksStore.books
+        .filter((book) => book.cover !== undefined)
+        .map((book) => [book.id, cloneDeep(book.cover)] as const),
+    );
+    const novelsForPrepare = isCloud
+      ? novelsForSync.map((book) => {
+          const localCover = localCoversById.get(book.id);
+          return !book.cover && localCover ? { ...book, cover: localCover } : book;
+        })
+      : novelsForSync;
+    const prepared = await BookService.prepareForceBooks(
+      novelsForPrepare,
+      remoteBooks,
+      `${operationId}:${targetId}`,
+    );
+    // 载荷需要全部正文，但放回 Pinia 只保留元数据：正文按需从 chapter-contents 读取
+    const byId = new Map(prepared.map((book) => [book.id, withoutChapterContent(book)]));
+    booksStore.books = booksStore.books.map((book) => byId.get(book.id) ?? book);
+    return isCloud ? prepared.map(stripNovelOversizedInlineCover) : prepared;
   };
 
   const executeForceSync = async (options: SyncExecutorOptions): Promise<SyncExecutorResult> => {
@@ -1274,6 +1351,7 @@ export function useSyncExecutor() {
         await settingsStore.updateForceSyncMode(
           { active: true, lastFailedAt: Date.now() },
           operationId,
+          config.syncType,
         );
       } catch (e) {
         console.error('[useSyncExecutor] 写入 forceSyncMode 失败状态出错:', e);
@@ -1284,7 +1362,7 @@ export function useSyncExecutor() {
     if (config.syncType !== SyncType.Cloud && !config.syncParams.gistId) {
       const fallback = await executeSync(options);
       try {
-        await settingsStore.updateForceSyncMode({ active: false });
+        await settingsStore.updateForceSyncMode({ active: false }, undefined, config.syncType);
       } catch (e) {
         console.error('[useSyncExecutor] 重置 forceSyncMode 失败:', e);
       }
@@ -1294,7 +1372,11 @@ export function useSyncExecutor() {
       return fallback;
     }
     try {
-      await settingsStore.updateForceSyncMode({ active: true, operationId });
+      await settingsStore.updateForceSyncMode(
+        { active: true, operationId },
+        undefined,
+        config.syncType,
+      );
     } catch (error) {
       onError(t('forceFailed'), errText(error, 'forceStateUnsaved'));
       return { success: false, restorableItems: [] };
@@ -1337,19 +1419,12 @@ export function useSyncExecutor() {
     let bundle: Awaited<ReturnType<typeof buildLocalSyncBundle>>;
     try {
       bundle = await buildLocalSyncBundle(config);
-      const targetId =
-        config.syncType === SyncType.Cloud
-          ? (config.syncParams.userId ?? 'cloud')
-          : config.syncParams.gistId;
-      const prepared = await BookService.prepareForceBooks(
+      bundle.novelsWithContent = await prepareForceBooksForSync(
+        config,
         bundle.novelsWithContent,
         remoteBooks,
-        `${operationId}:${targetId}`,
+        operationId,
       );
-      bundle.novelsWithContent = prepared;
-      // 载荷需要全部正文，但放回 Pinia 只保留元数据：正文按需从 chapter-contents 读取
-      const byId = new Map(prepared.map((book) => [book.id, withoutChapterContent(book)]));
-      booksStore.books = booksStore.books.map((book) => byId.get(book.id) ?? book);
     } catch (error) {
       await markFailure();
       onError(t('forceFailed'), errText(error, 'forcePrepareFailed'));
@@ -1407,12 +1482,12 @@ export function useSyncExecutor() {
 
       // 持久化新的远端状态（失败不影响推送成功判定）
       beginFinalizing(prefixMsg);
-      await persistUploadState(uploadResult, syncSnapshotTime);
+      await persistUploadState(uploadResult, syncSnapshotTime, config.syncType);
       await recordSyncedStructureBaselines(bundle, manifestToHashes(uploadResult.manifest));
 
       // 关闭强制模式 —— 即使上面的状态持久化失败，推送本身已经成功，不应把用户困在强制模式里
       try {
-        await settingsStore.updateForceSyncMode({ active: false }, operationId);
+        await settingsStore.updateForceSyncMode({ active: false }, operationId, config.syncType);
       } catch (error) {
         console.error('[useSyncExecutor] 重置 forceSyncMode 失败:', error);
       }

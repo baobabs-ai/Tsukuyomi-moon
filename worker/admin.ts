@@ -114,14 +114,18 @@ function resolveUsersOrderClause(sort: string | null): string {
   return '(COALESCE(m.total_bytes, 0) + COALESCE(pb.pending_bytes, 0)) DESC, u.created_at DESC';
 }
 
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
 async function handleListUsers(url: URL, env: WorkerEnv): Promise<Response> {
   const rawQuery = (url.searchParams.get('q') ?? '').trim().toLowerCase();
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
   const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0) || 0);
   const orderBy = resolveUsersOrderClause(url.searchParams.get('sort'));
-  const like = `%${rawQuery}%`;
+  const like = `%${escapeLikePattern(rawQuery)}%`;
   const whereClause = rawQuery
-    ? 'WHERE LOWER(u.email) LIKE ?1 OR LOWER(u.display_name) LIKE ?1'
+    ? "WHERE u.email_normalized LIKE ?1 ESCAPE '\\' OR LOWER(u.display_name) LIKE ?1 ESCAPE '\\'"
     : '';
 
   const countStmt = env.DB.prepare(`SELECT COUNT(*) AS total FROM users u ${whereClause}`);
@@ -300,6 +304,18 @@ async function handleRunMaintenance(env: WorkerEnv, admin: PublicUser): Promise<
   return jsonResponse({ ok: true, ...result });
 }
 
+function parseAuditDetails(raw: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 async function handleListAuditLogs(url: URL, env: WorkerEnv): Promise<Response> {
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
   const rows = await env.DB.prepare(
@@ -319,7 +335,7 @@ async function handleListAuditLogs(url: URL, env: WorkerEnv): Promise<Response> 
       adminEmail: row.admin_email,
       action: row.action,
       targetUserId: row.target_user_id,
-      details: row.details_json ? (JSON.parse(row.details_json) as Record<string, unknown>) : {},
+      details: parseAuditDetails(row.details_json),
       createdAt: Number(row.created_at),
     })),
   });
@@ -327,7 +343,7 @@ async function handleListAuditLogs(url: URL, env: WorkerEnv): Promise<Response> 
 
 /**
  * Privacy-preserving Owner Admin API (`/api/admin/*`).
- * Strictly gated by `user.isAdmin` (computed from `ADMIN_EMAILS` Worker secret).
+ * Strictly gated by `user.isAdmin` (`ADMIN_USER_IDS` or verified `ADMIN_EMAILS` identity).
  * Exposes metadata, counts, and byte usage only — never returns private library contents.
  */
 export async function handleAdminRoute(

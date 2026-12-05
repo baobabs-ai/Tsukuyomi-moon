@@ -47,6 +47,50 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
     return { cookie: extractSessionCookie(res), userId: body.user.id };
   }
 
+  async function signInGoogleUser(
+    email: string,
+    sub: string,
+    displayName?: string,
+  ): Promise<{ cookie: string; userId: string }> {
+    env.GOOGLE_CLIENT_ID = 'google-client-id';
+    env.GOOGLE_CLIENT_SECRET = 'google-client-secret';
+    const startRes = await handleWorkerRequest(apiRequest('/api/auth/google'), env);
+    expect(startRes.status).toBe(302);
+    const state = new URL(startRes.headers.get('location')!).searchParams.get('state')!;
+    const binding = /sf_oauth_binding=([^;]+)/.exec(startRes.headers.get('set-cookie') ?? '')![1]!;
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'mock-access-token' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            sub,
+            email,
+            email_verified: true,
+            ...(displayName ? { name: displayName } : {}),
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const cbRes = await handleWorkerRequest(
+      apiRequest(`/api/auth/google/callback?code=auth-code&state=${encodeURIComponent(state)}`, {
+        cookie: `sf_oauth_binding=${binding}`,
+      }),
+      env,
+    );
+    fetchSpy.mockRestore();
+    expect(cbRes.status).toBe(302);
+    const cookie = extractSessionCookie(cbRes);
+    expect(cookie).toContain('sf_session=');
+    const meRes = await handleWorkerRequest(apiRequest('/api/auth/me', { cookie }), env);
+    const me = (await meRes.json()) as { user: { id: string } };
+    return { cookie, userId: me.user.id };
+  }
+
   function commit(cookie: string, body: Record<string, unknown>) {
     return handleWorkerRequest(apiRequest('/api/sync/commit', { method: 'PUT', cookie, body }), env);
   }
@@ -235,7 +279,7 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
   });
 
   describe('Owner Admin Portal API (/api/admin/*)', () => {
-    it('enforces authentication, ADMIN_EMAILS allowlist, and same-origin CSRF checks', async () => {
+    it('blocks password pre-registration of ADMIN_EMAILS and requires verified identity or ADMIN_USER_IDS', async () => {
       // Unauthenticated -> 401
       const anonRes = await handleWorkerRequest(apiRequest('/api/admin/overview'), env);
       expect(anonRes.status).toBe(401);
@@ -253,22 +297,80 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
       );
       expect(forbiddenRes.status).toBe(403);
 
+      // Password registration for a reserved ADMIN_EMAILS address is rejected with 403 ADMIN_EMAIL_RESERVED
+      const hijackAttempt = await handleWorkerRequest(
+        apiRequest('/api/auth/register', {
+          method: 'POST',
+          body: { email: 'Owner@SaltedFishStories.com', password: 'StrongPassword123!' },
+        }),
+        env,
+      );
+      expect(hijackAttempt.status).toBe(403);
+      expect(((await hijackAttempt.json()) as { code: string }).code).toBe('ADMIN_EMAIL_RESERVED');
+      expect(
+        sqlite
+          .prepare('SELECT id FROM users WHERE email_normalized = ?')
+          .get('owner@saltedfishstories.com'),
+      ).toBeUndefined();
+
+      // Even if an unverified password account already existed before ADMIN_EMAILS was configured,
+      // it can NEVER receive isAdmin: true via ADMIN_EMAILS.
+      const savedAdminEmails = env.ADMIN_EMAILS;
+      delete env.ADMIN_EMAILS;
+      const preSquatted = await registerUser('co-owner@saltedfishstories.com');
+      if (savedAdminEmails !== undefined) env.ADMIN_EMAILS = savedAdminEmails;
+
+      const meSquatted = (await (
+        await handleWorkerRequest(apiRequest('/api/auth/me', { cookie: preSquatted.cookie }), env)
+      ).json()) as { user: { isAdmin: boolean } };
+      expect(meSquatted.user.isAdmin).toBe(false);
+
+      const loginSquatted = await handleWorkerRequest(
+        apiRequest('/api/auth/login', {
+          method: 'POST',
+          body: { email: 'co-owner@saltedfishstories.com', password: 'StrongPassword123!' },
+        }),
+        env,
+      );
+      expect(loginSquatted.status).toBe(200);
+      expect(((await loginSquatted.json()) as { user: { isAdmin: boolean } }).user.isAdmin).toBe(
+        false,
+      );
+
+      const squattedAdminReq = await handleWorkerRequest(
+        apiRequest('/api/admin/overview', { cookie: preSquatted.cookie }),
+        env,
+      );
+      expect(squattedAdminReq.status).toBe(403);
+
+      // Verified Google OAuth account matching ADMIN_EMAILS receives isAdmin: true
+      const owner = await signInGoogleUser('owner@saltedfishstories.com', 'google-owner-sub');
+      const meAdmin = (await (
+        await handleWorkerRequest(apiRequest('/api/auth/me', { cookie: owner.cookie }), env)
+      ).json()) as { user: { isAdmin: boolean } };
+      expect(meAdmin.user.isAdmin).toBe(true);
+
       // Admin user with ADMIN_EMAILS unset -> 403
-      const owner = await registerUser('owner@saltedfishstories.com');
-      const savedAdmins = env.ADMIN_EMAILS;
       delete env.ADMIN_EMAILS;
       const unsetRes = await handleWorkerRequest(
         apiRequest('/api/admin/overview', { cookie: owner.cookie }),
         env,
       );
       expect(unsetRes.status).toBe(403);
-      if (savedAdmins !== undefined) env.ADMIN_EMAILS = savedAdmins;
 
-      // Admin user sees isAdmin === true on /api/auth/me
-      const meAdmin = (await (
-        await handleWorkerRequest(apiRequest('/api/auth/me', { cookie: owner.cookie }), env)
+      // ADMIN_USER_IDS explicitly grants admin access by immutable user ID even without ADMIN_EMAILS
+      env.ADMIN_USER_IDS = `other-id, ${regular.userId}`;
+      const meById = (await (
+        await handleWorkerRequest(apiRequest('/api/auth/me', { cookie: regular.cookie }), env)
       ).json()) as { user: { isAdmin: boolean } };
-      expect(meAdmin.user.isAdmin).toBe(true);
+      expect(meById.user.isAdmin).toBe(true);
+      const overviewById = await handleWorkerRequest(
+        apiRequest('/api/admin/overview', { cookie: regular.cookie }),
+        env,
+      );
+      expect(overviewById.status).toBe(200);
+      delete env.ADMIN_USER_IDS;
+      if (savedAdminEmails !== undefined) env.ADMIN_EMAILS = savedAdminEmails;
 
       // Cross-origin POST/PATCH/DELETE rejected with 403 CSRF
       const csrfPost = await handleWorkerRequest(
@@ -304,7 +406,11 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
     });
 
     it('exposes accurate privacy-preserving overview, user management, disablement, maintenance, and audit logs', async () => {
-      const owner = await registerUser('owner@saltedfishstories.com', 'Owner');
+      const owner = await signInGoogleUser(
+        'owner@saltedfishstories.com',
+        'google-owner-sub-1',
+        'Owner',
+      );
       const alice = await registerUser('alice@example.com', 'Alice');
       const bob = await registerUser('bob@example.com', 'Bob');
 
@@ -489,7 +595,7 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
     });
 
     it('handles quota reset, synced sorting, invalid patch payloads, and 404 targets cleanly', async () => {
-      const owner = await registerUser('owner@saltedfishstories.com');
+      const owner = await signInGoogleUser('owner@saltedfishstories.com', 'google-owner-sub-2');
       const bob = await registerUser('bob@example.com');
 
       const sortedBySynced = await handleWorkerRequest(
@@ -547,6 +653,61 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
         env,
       );
       expect(unknownRoute.status).toBe(404);
+    });
+
+    it('escapes SQL LIKE wildcards in user search and guards corrupted audit log JSON', async () => {
+      const owner = await signInGoogleUser('owner@saltedfishstories.com', 'google-owner-sub-3');
+      await registerUser('alice_1@example.com', 'Alice_One');
+      await registerUser('alicex1@example.com', 'AliceXOne');
+      await registerUser('bob%promo@example.com', 'Slash\\User');
+
+      // `%` matches ONLY literal `%`, never acts as wildcard matching every user
+      const pctRes = await handleWorkerRequest(
+        apiRequest(`/api/admin/users?q=${encodeURIComponent('%')}`, { cookie: owner.cookie }),
+        env,
+      );
+      expect(pctRes.status).toBe(200);
+      const pctData = (await pctRes.json()) as { total: number; users: Array<{ email: string }> };
+      expect(pctData.total).toBe(1);
+      expect(pctData.users.map((u) => u.email)).toEqual(['bob%promo@example.com']);
+
+      // `_` matches ONLY literal `_`, not any single character
+      const underRes = await handleWorkerRequest(
+        apiRequest(`/api/admin/users?q=${encodeURIComponent('alice_1')}`, { cookie: owner.cookie }),
+        env,
+      );
+      const underData = (await underRes.json()) as { total: number; users: Array<{ email: string }> };
+      expect(underData.total).toBe(1);
+      expect(underData.users.map((u) => u.email)).toEqual(['alice_1@example.com']);
+
+      // `\` matches literal backslash in display name
+      const slashRes = await handleWorkerRequest(
+        apiRequest(`/api/admin/users?q=${encodeURIComponent('slash\\user')}`, { cookie: owner.cookie }),
+        env,
+      );
+      const slashData = (await slashRes.json()) as { total: number; users: Array<{ email: string }> };
+      expect(slashData.total).toBe(1);
+      expect(slashData.users.map((u) => u.email)).toEqual(['bob%promo@example.com']);
+
+      // Corrupted JSON in admin_audit_logs.details_json returns {} instead of crashing with 500
+      sqlite
+        .prepare(
+          `INSERT INTO admin_audit_logs (id, admin_user_id, action, target_user_id, details_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run('corrupt-log-1', owner.userId, 'update_user', null, '{corrupted-json', Date.now());
+
+      const auditRes = await handleWorkerRequest(
+        apiRequest('/api/admin/audit-logs?limit=10', { cookie: owner.cookie }),
+        env,
+      );
+      expect(auditRes.status).toBe(200);
+      const auditData = (await auditRes.json()) as {
+        logs: Array<{ id: string; details: Record<string, unknown> }>;
+      };
+      const corruptEntry = auditData.logs.find((log) => log.id === 'corrupt-log-1');
+      expect(corruptEntry).toBeDefined();
+      expect(corruptEntry?.details).toEqual({});
     });
   });
 });

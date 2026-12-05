@@ -43,6 +43,7 @@ interface UserRow {
   password_hash: string | null;
   password_salt: string | null;
   google_sub: string | null;
+  email_verified_at?: number | null;
   plan: string;
   created_at: number;
   disabled_at: number | null;
@@ -78,15 +79,39 @@ function timingSafeEqualString(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function parseAllowlist(raw: string | undefined, lowercase: boolean): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[,;\n]/)
+    .map((entry) => (lowercase ? entry.trim().toLowerCase() : entry.trim()))
+    .filter(Boolean);
+}
+
 function isAdminEmail(email: string, rawAdminEmails: string | undefined): boolean {
-  if (!rawAdminEmails) return false;
   const normalized = email.trim().toLowerCase();
   if (!normalized) return false;
-  const allowed = rawAdminEmails
-    .split(/[,;\n]/)
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean);
-  return allowed.includes(normalized);
+  return parseAllowlist(rawAdminEmails, true).includes(normalized);
+}
+
+function isAdminUserId(userId: string, rawAdminUserIds: string | undefined): boolean {
+  const normalized = userId.trim();
+  if (!normalized) return false;
+  return parseAllowlist(rawAdminUserIds, false).includes(normalized);
+}
+
+/**
+ * Grants admin privileges only when the immutable user ID is explicitly listed in `ADMIN_USER_IDS`,
+ * or when `ADMIN_EMAILS` matches an identity whose email ownership was actually verified (Google
+ * OAuth `google_sub` or `email_verified_at`). Unverified password accounts can never escalate via
+ * `ADMIN_EMAILS`.
+ */
+function isAdminUser(
+  row: Pick<UserRow, 'id' | 'email' | 'google_sub' | 'email_verified_at'>,
+  env: WorkerEnv,
+): boolean {
+  if (isAdminUserId(row.id, env.ADMIN_USER_IDS)) return true;
+  const verified = Boolean(row.google_sub) || (row.email_verified_at ?? null) !== null;
+  return verified && isAdminEmail(row.email, env.ADMIN_EMAILS);
 }
 
 /** Updates `users.last_active_at` at most once per hour to avoid D1 write amplification. */
@@ -108,13 +133,14 @@ function toPublicUser(row: UserRow, env: WorkerEnv): PublicUser {
     displayName: row.display_name,
     plan: row.plan,
     createdAt: row.created_at,
-    isAdmin: isAdminEmail(row.email, env.ADMIN_EMAILS),
+    isAdmin: isAdminUser(row, env),
   };
 }
 
 function getAuthProviders(env: WorkerEnv): AuthProviders {
   return {
     google: Boolean(env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()),
+    turnstileSiteKey: env.TURNSTILE_SITE_KEY?.trim() || null,
   };
 }
 
@@ -254,6 +280,14 @@ async function handleRegister(request: Request, env: WorkerEnv): Promise<Respons
     );
   }
 
+  if (isAdminEmail(emailInfo.email, env.ADMIN_EMAILS)) {
+    return errorResponse(
+      403,
+      'ADMIN_EMAIL_RESERVED',
+      'This email is reserved for verified sign-in and cannot be registered with a password.',
+    );
+  }
+
   const existing = await env.DB.prepare('SELECT id FROM users WHERE email_normalized = ?')
     .bind(emailInfo.normalized)
     .first<{ id: string }>();
@@ -283,7 +317,7 @@ async function handleRegister(request: Request, env: WorkerEnv): Promise<Respons
     displayName,
     plan: 'free',
     createdAt: now,
-    isAdmin: isAdminEmail(emailInfo.email, env.ADMIN_EMAILS),
+    isAdmin: isAdminUser({ id: userId, email: emailInfo.email, google_sub: null }, env),
   };
 
   return jsonResponse(

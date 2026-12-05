@@ -13,6 +13,12 @@ export const PROJECT_RELEASES_URL = `${PROJECT_REPO_URL}/releases/latest`;
 
 /** Salted Fish Stories 读者主站链接 */
 export const READER_SITE_URL = 'https://saltedfishstories.com/en/';
+const READER_SITE_ZH_URL = 'https://saltedfishstories.com/zh/';
+
+/** 按界面语言返回 Salted Fish Stories 读者主站链接（中文用 `/zh/`，英文及其他用 `/en/`） */
+export function getReaderSiteUrl(locale?: string): string {
+  return locale?.toLowerCase().startsWith('zh') ? READER_SITE_ZH_URL : READER_SITE_URL;
+}
 
 export interface IssueReportEnvironment {
   /** 界面显示的版本号，如 `0.18.1.1532 (0fa51f9)` */

@@ -69,8 +69,12 @@ export interface WorkerEnv {
   MAX_USER_STORAGE_BYTES?: string;
   /** Optional free-tier storage quota override in bytes (defaults to 50 MiB) */
   FREE_STORAGE_QUOTA_BYTES?: string;
-  /** Comma-separated allowlist of admin emails (Cloudflare Worker secret; never commit to Git) */
+  /** Comma-separated allowlist of verified admin emails (Cloudflare Worker secret; never commit to Git) */
   ADMIN_EMAILS?: string;
+  /** Comma-separated allowlist of immutable admin user IDs (Cloudflare Worker secret; never commit to Git) */
+  ADMIN_USER_IDS?: string;
+  /** Optional Cloudflare Turnstile site key exposed to the frontend */
+  TURNSTILE_SITE_KEY?: string;
   /** Optional Google OAuth endpoints override for testing */
   GOOGLE_TOKEN_ENDPOINT?: string;
   GOOGLE_USERINFO_ENDPOINT?: string;
@@ -87,4 +91,5 @@ export interface PublicUser {
 
 export interface AuthProviders {
   google: boolean;
+  turnstileSiteKey: string | null;
 }

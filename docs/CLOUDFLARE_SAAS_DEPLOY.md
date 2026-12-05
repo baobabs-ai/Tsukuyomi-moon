@@ -12,7 +12,7 @@ This deployment runs the English-first Tsukuyomi web translator (`dist/spa`) alo
   - Optional **Google OAuth 2.0 (PKCE)** sign-in. The OAuth `state` is bound to the initiating browser with an `HttpOnly` cookie, and Google accounts are **never auto-linked by email** to an existing password account (the user is told to sign in with their password instead).
   - Strict per-user D1 + R2 isolation (`users/<userId>/blobs/...`), atomic commits (manifest + entry index in one D1 batch, `ETag` / `409 Conflict`), optional server-side AES-256-GCM encryption at rest (`SYNC_ENCRYPTION_KEY`), and automatic local workspace cleanup when signing out or switching accounts.
   - **Bring-your-own-key stays on the device**: model API keys, custom request headers, and Tavily / Firecrawl keys are stripped before hashing and upload and are never stored by the Worker.
-  - **Strict 250 MiB quota per user**: staged uploads reserve space before they are written to R2 and count against the quota; abandoned uploads expire after 1 hour and are deleted by the hourly cron.
+  - **Tiered storage quotas per user**: default quotas by plan (`free` = 50 MiB, `reader` = 250 MiB, `pro` = 1 GiB, with optional per-user overrides in `/admin`). Staged uploads reserve net space before writing to R2 (accounting for replaced entry bytes and allowing over-quota shrinking); abandoned blobs expire after 1 hour and inactive free backups (>90 days) are cleaned up by the hourly cron.
 
 ---
 
@@ -30,13 +30,13 @@ npx wrangler r2 bucket create saltedfish-translator-library
 
 ### 2. Apply the D1 migrations
 
-Apply **all** migrations in `migrations/` (currently `0001_initial.sql` and `0002_security_hardening.sql`). Run this again after every update that adds a migration:
+Apply **all** migrations in `migrations/` (currently `0001_initial.sql`, `0002_security_hardening.sql`, and `0003_wave1_storage_admin.sql`). Run this again after every update that adds a migration:
 
 ```bash
 npx wrangler d1 migrations apply saltedfish-translator-db --remote
 ```
 
-`0002_security_hardening.sql` adds the `sync_pending_blobs` upload-reservation table and binds Google OAuth state to the browser. The Worker will not work correctly without it.
+`0002_security_hardening.sql` adds the `sync_pending_blobs` upload-reservation table and binds Google OAuth state to the browser; `0003_wave1_storage_admin.sql` adds per-user quota overrides, activity/sync timestamps, account disable support, and `admin_audit_logs`. The Worker will not work correctly without them.
 
 ### 3. (Recommended) Set optional secrets
 
@@ -48,7 +48,7 @@ openssl rand -base64 32 | npx wrangler secret put SYNC_ENCRYPTION_KEY
 
 To enable **"Continue with Google"** sign-in:
 
-1. In Google Cloud Console → **APIs & Services → OAuth consent screen**, configure your app name (`Salted Fish Translator`) and **publish the consent screen to Production** (leaving it in *Testing* restricts login to manually listed test emails).
+1. In Google Cloud Console → **APIs & Services → OAuth consent screen**, configure your app name (`Salted Fish Translator`) and **publish the consent screen to Production** (leaving it in _Testing_ restricts login to manually listed test emails).
 2. Under **Credentials → Create Credentials → OAuth client ID → Web application**:
    - Authorized JavaScript origin: `https://app.saltedfishstories.com`
    - Authorized redirect URI: `https://app.saltedfishstories.com/api/auth/google/callback`
@@ -101,12 +101,14 @@ npx wrangler d1 migrations apply saltedfish-translator-db --remote
 ```
 
 ### Storage Quotas & Inactivity Policy
+
 - **Plan defaults:** `free` = **50 MiB** (overrideable with `FREE_STORAGE_QUOTA_BYTES`), `reader` = **250 MiB**, `pro` = **1 GiB**. Individual accounts can also receive a per-user `quota_bytes` override from `/admin`.
 - **Over-quota safety:** Accounts that exceed a lowered cap can still download, shrink, or delete their cloud library; only non-shrinking uploads over quota return `413`.
 - **Base64 cover protection:** Inline `data:image/...;base64,...` covers larger than 64 KiB stay on the user's device and are excluded from Cloud Sync uploads.
 - **90-day free inactivity purge:** The hourly cron (`worker/maintenance.ts`) removes stale cloud backups for `free` accounts whose `last_synced_at` and `last_active_at` are both older than 90 days. Accounts themselves are never deleted, and paid plans (`reader`, `pro`) are exempt.
 
 ### Unlocking the Owner Admin Portal (`/admin`)
+
 The `/admin` dashboard and `/api/admin/*` endpoints are locked down by default (`403 FORBIDDEN`) until you configure the `ADMIN_EMAILS` Cloudflare Worker secret with a comma-separated list of owner emails (never commit admin emails to `wrangler.jsonc`):
 
 ```bash
@@ -115,4 +117,3 @@ npx wrangler secret put ADMIN_EMAILS
 ```
 
 Only account metadata, counts, and byte usage are ever exposed by `/api/admin/*`—private user books, chapters, and R2 blobs are never returned. For defense in depth, you can optionally place a **Cloudflare Zero Trust Access** policy in front of `https://app.saltedfishstories.com/admin*` requiring email OTP or hardware key authentication before requests even reach the Worker.
-

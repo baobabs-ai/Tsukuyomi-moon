@@ -65,8 +65,7 @@ export default {
       deleteConfirmMessage:
         '確定要永久刪除雲端書庫中的所有已同步資料嗎？目前瀏覽器中的本機書籍會保留，並會關閉雲端同步以免再次上傳。此操作無法復原。',
       deleteSucceeded: '已刪除雲端書庫資料',
-      deleteSucceededDetail:
-        '已關閉雲端同步，本機書籍不會被重新上傳。需要重新備份時再開啟即可。',
+      deleteSucceededDetail: '已關閉雲端同步，本機書籍不會被重新上傳。需要重新備份時再開啟即可。',
       deleteFailed: '刪除雲端書庫資料失敗',
       panelSignIn: '登入開啟雲端同步',
       providerCloud: '雲端書庫',
@@ -85,8 +84,7 @@ export default {
       oauthAccountExists: '此電子郵件已註冊帳號，請改用電子郵件和密碼登入。',
       syncBeforeSignOutFailed:
         '同步未完成，因此你仍保持登入，本機資料未被刪除。請處理同步錯誤後重試，或選擇「直接登出（不同步）」。',
-      signOutFailed:
-        '無法連線伺服器結束工作階段。你仍保持登入，本機資料已保留。請檢查網路後重試。',
+      signOutFailed: '無法連線伺服器結束工作階段。你仍保持登入，本機資料已保留。請檢查網路後重試。',
       accountDisabled: '此帳號已被停用，請聯絡站點管理員。',
     },
     planReader: '閱讀版',
@@ -117,7 +115,8 @@ export default {
       navLabel: '管理後台',
       title: '站長管理後台',
       subtitle: '僅顯示隱私安全的用量統計、使用者儲存配額與雲端維護操作。',
-      privacyNote: '此處僅顯示帳號中繼資料、項目計數與位元組用量，絕不顯示使用者私人書籍或譯文內容。',
+      privacyNote:
+        '此處僅顯示帳號中繼資料、項目計數與位元組用量，絕不顯示使用者私人書籍或譯文內容。',
       refresh: '重新整理',
       loading: '正在載入管理資料…',
       loadError: '載入管理資料失敗：{detail}',
@@ -166,7 +165,8 @@ export default {
       maintenanceTitle: '維護與稽核日誌',
       maintenanceDescription: '立即執行過期工作階段、孤立快取物件及 90 天不活躍免費備份清理。',
       runMaintenance: '立即執行維護清理',
-      maintenanceSuccess: '維護完成：刪除 {blobs} 個過期物件，清理 {libraries} 個不活躍免費雲端書庫。',
+      maintenanceSuccess:
+        '維護完成：刪除 {blobs} 個過期物件，清理 {libraries} 個不活躍免費雲端書庫。',
       auditTitle: '最近管理操作',
       auditEmpty: '尚無管理操作記錄。',
       auditColTime: '時間',
@@ -174,6 +174,9 @@ export default {
       auditColAction: '操作',
       auditColTarget: '目標使用者',
       auditColDetails: '詳情',
+      prevPage: '上一頁',
+      nextPage: '下一頁',
+      pageRange: '顯示第 {start}–{end} 筆，共 {total} 筆',
     },
   },
 };

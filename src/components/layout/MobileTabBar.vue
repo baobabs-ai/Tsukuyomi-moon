@@ -5,10 +5,13 @@ const { t: i18nT } = useI18n();
 
 import { useMainNavActive, type MainNavTab } from 'src/composables/useMainNavActive';
 import { useMainNavDispatch } from 'src/composables/layout/useMainNavDispatch';
+import { useAuthStore } from 'src/stores/auth';
 
 type Tab = { id: MainNavTab; icon: string; label: string };
 
-// 内容 → AI 工具 → 应用设置：
+const authStore = useAuthStore();
+
+// 内容 → AI 工具 → 应用设置（管理员额外显示管理后台）：
 //   首页 · 书库   ← 内容入口
 //   AI 助手 · AI 模型  ← 核心 AI 功能（把 AI 集群放在中间方便拇指触达）
 //   设置         ← 配置入口（帮助已移至顶栏）
@@ -18,6 +21,9 @@ const tabs = computed<Tab[]>(() => [
   { id: 'chat', icon: 'pi-sparkles', label: i18nT('libraryUi.assistant') },
   { id: 'ai', icon: 'pi-microchip-ai', label: i18nT('libraryUi.aiModels') },
   { id: 'settings', icon: 'pi-cog', label: i18nT('libraryUi.settings') },
+  ...(authStore.user?.isAdmin === true
+    ? [{ id: 'admin' as const, icon: 'pi-shield', label: i18nT('authUi.admin.navLabel') }]
+    : []),
 ]);
 
 const activeTab = useMainNavActive();

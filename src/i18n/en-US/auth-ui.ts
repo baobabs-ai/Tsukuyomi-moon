@@ -86,7 +86,8 @@ export default {
       oauthCancelled: 'Google sign-in was cancelled.',
       oauthExpired: 'Google sign-in expired. Please try again.',
       oauthFailed: 'Google sign-in failed. Please try again.',
-      oauthAccountExists: 'An account with this email already exists. Sign in with your email and password instead.',
+      oauthAccountExists:
+        'An account with this email already exists. Sign in with your email and password instead.',
       syncBeforeSignOutFailed:
         'Sync did not finish, so you are still signed in and nothing was removed. Fix the sync error and try again, or choose "Sign out without syncing".',
       signOutFailed:
@@ -111,7 +112,8 @@ export default {
       cachedModels: 'Cached local embedding models',
       itemsCount: '{count} items',
       clearLogsButton: 'Clear AI & notification logs',
-      clearLogsHint: 'Frees {size} without affecting your books, translations, glossaries, or settings.',
+      clearLogsHint:
+        'Frees {size} without affecting your books, translations, glossaries, or settings.',
       clearLogsSuccess: 'Cleared {count} log entries and freed {size}.',
       clearLogsEmpty: 'No AI or notification logs to clear.',
       sidebarCloud: 'Cloud: {used} / {quota}',
@@ -156,15 +158,15 @@ export default {
       editDialogTitle: 'Edit plan & quota — {email}',
       planField: 'Plan tier',
       customQuotaField: 'Custom quota override (MiB)',
-      customQuotaHint: 'Leave empty to use the plan default (50 MiB Free, 250 MiB Reader, 1 GiB Pro).',
+      customQuotaHint:
+        'Leave empty to use the plan default (50 MiB Free, 250 MiB Reader, 1 GiB Pro).',
       save: 'Save changes',
       cancel: 'Cancel',
       confirmClearHeader: 'Clear user cloud library',
       confirmClearMessage:
         'Permanently delete all cloud backups for {email}? Their account stays intact.',
       confirmDisableHeader: 'Disable user account',
-      confirmDisableMessage:
-        'Disable {email} and immediately revoke all their active sessions?',
+      confirmDisableMessage: 'Disable {email} and immediately revoke all their active sessions?',
       confirmEnableHeader: 'Re-enable user account',
       confirmEnableMessage: 'Allow {email} to sign in again?',
       actionUpdated: 'Updated {email}.',
@@ -184,6 +186,9 @@ export default {
       auditColAction: 'Action',
       auditColTarget: 'Target',
       auditColDetails: 'Details',
+      prevPage: 'Previous',
+      nextPage: 'Next',
+      pageRange: 'Showing {start}–{end} of {total}',
     },
   },
 };

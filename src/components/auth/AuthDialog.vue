@@ -14,6 +14,7 @@ import { useGistSync } from 'src/composables/useGistUploadWithConflictCheck';
 import { useSyncPendingChanges } from 'src/composables/useSyncPendingChanges';
 import { useToastWithHistory } from 'src/composables/useToastHistory';
 import { AuthService } from 'src/services/auth-service';
+import { getPlanLabelKey } from 'src/utils/plan-label';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -191,7 +192,7 @@ const handleSignOutClick = () => {
         <span
           class="px-2 py-0.5 text-xs rounded-full bg-primary/20 text-primary-200 border border-primary/30 shrink-0"
         >
-          {{ t('authUi.planFree') }}
+          {{ t(getPlanLabelKey(authStore.user.plan)) }}
         </span>
       </div>
 

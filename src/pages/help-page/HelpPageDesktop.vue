@@ -20,7 +20,7 @@ const currentDocDescription = computed(() => ctx.currentDoc.value?.description);
     <HelpDesktopNav />
 
     <!-- 右侧主内容 -->
-    <main class="help-main">
+    <div class="help-main">
       <!-- Loading -->
       <div v-if="ctx.loading.value" class="help-state">
         <i class="pi pi-spin pi-spinner help-state-icon" aria-hidden="true" />
@@ -88,7 +88,7 @@ const currentDocDescription = computed(() => ctx.currentDoc.value?.description);
           </article>
         </div>
       </div>
-    </main>
+    </div>
   </div>
 </template>
 

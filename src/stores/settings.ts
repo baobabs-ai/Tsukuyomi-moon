@@ -60,6 +60,8 @@ const SETTINGS_DB_KEY = 'app';
 
 // 写入完成后才发布设置；串行合并避免两个异步保存都从旧状态构造快照。
 const settingsWrites = new WeakMap<object, Promise<void>>();
+// 并发 loadSettings 复用同一个加载 Promise，避免首屏 App.vue / MainLayout 同时加载时后返回者覆盖用户的快速操作（如关闭快速开始弹窗）。
+const settingsLoads = new WeakMap<object, Promise<void>>();
 function serializeSettingsWrite(owner: object, mutation: () => Promise<void>): Promise<void> {
   const previous = settingsWrites.get(owner) ?? Promise.resolve();
   const next = previous.catch(() => undefined).then(mutation);
@@ -184,8 +186,7 @@ function normalizeLoadedSettings(raw: unknown): AppSettings {
 
   // 合并记忆注入设置：用户配置优先，缺失字段使用默认值
   const rawMemoryInjection = (settings as any).memoryInjection as
-    | Partial<MemoryInjectionSettings>
-    | undefined;
+    Partial<MemoryInjectionSettings> | undefined;
   const mergedMemoryInjection: MemoryInjectionSettings = {
     ...DEFAULT_MEMORY_INJECTION,
     ...(rawMemoryInjection ?? {}),
@@ -518,13 +519,7 @@ export const useSettingsStore = defineStore('settings', {
     // 同步进度状态
     syncProgress: {
       stage: '' as
-        | ''
-        | 'downloading'
-        | 'uploading'
-        | 'applying'
-        | 'merging'
-        | 'preparing'
-        | 'finalizing',
+        '' | 'downloading' | 'uploading' | 'applying' | 'merging' | 'preparing' | 'finalizing',
       message: '',
       current: 0, // 当前进度
       total: 0, // 总数
@@ -708,28 +703,42 @@ export const useSettingsStore = defineStore('settings', {
         return;
       }
 
-      const loadedSettingsFromDB = await loadSettingsFromDB();
-      if (loadedSettingsFromDB) {
-        this.settings = loadedSettingsFromDB;
-      } else {
-        // 兼容：旧版本可能还在 localStorage
-        const loadedFromLocalStorage = loadSettingsFromLocalStorage();
-        this.settings = loadedFromLocalStorage;
-        // 写回 IndexedDB，确保后续一致
-        await saveSettingsToDB(this.settings);
+      const inFlight = settingsLoads.get(this);
+      if (inFlight) {
+        return inFlight;
       }
 
-      const loadedSyncsFromDB = await loadSyncFromDB();
-      if (loadedSyncsFromDB.length > 0) {
-        this.syncs = loadedSyncsFromDB;
-      } else {
-        const loadedSyncsFromLocalStorage = loadSyncFromLocalStorage();
-        this.syncs = loadedSyncsFromLocalStorage;
-        await saveSyncToDB(this.syncs);
-      }
+      const loadPromise = (async () => {
+        const loadedSettingsFromDB = await loadSettingsFromDB();
+        if (loadedSettingsFromDB) {
+          this.settings = loadedSettingsFromDB;
+        } else {
+          // 兼容：旧版本可能还在 localStorage
+          const loadedFromLocalStorage = loadSettingsFromLocalStorage();
+          this.settings = loadedFromLocalStorage;
+          // 写回 IndexedDB，确保后续一致
+          await saveSettingsToDB(this.settings);
+        }
 
-      this.isLoaded = true;
-      await Promise.resolve();
+        const loadedSyncsFromDB = await loadSyncFromDB();
+        if (loadedSyncsFromDB.length > 0) {
+          this.syncs = loadedSyncsFromDB;
+        } else {
+          const loadedSyncsFromLocalStorage = loadSyncFromLocalStorage();
+          this.syncs = loadedSyncsFromLocalStorage;
+          await saveSyncToDB(this.syncs);
+        }
+
+        this.isLoaded = true;
+        await Promise.resolve();
+      })().finally(() => {
+        if (settingsLoads.get(this) === loadPromise) {
+          settingsLoads.delete(this);
+        }
+      });
+
+      settingsLoads.set(this, loadPromise);
+      return loadPromise;
     },
 
     /**
@@ -1282,9 +1291,12 @@ export const useSettingsStore = defineStore('settings', {
      * 修剪边界：当 `now - deletedAt >= ttl` 时丢弃，对齐 `buildLocalManifest`
      * 的墓碑修剪规则，避免临界点出现"本地清空但 manifest 仍带墓碑"的漂移。
      */
-    async cleanupOldDeletionRecords(daysToKeep = TOMBSTONE_TTL_DAYS): Promise<void> {
-      const targetType = this.activeSync.syncType;
-      const config = this.syncs.find((sync) => sync.syncType === targetType);
+    async cleanupOldDeletionRecords(
+      daysToKeep = TOMBSTONE_TTL_DAYS,
+      targetType?: SyncType,
+    ): Promise<void> {
+      const type = targetType ?? this.activeSync.syncType;
+      const config = this.syncs.find((sync) => sync.syncType === type);
       if (!config) return;
 
       const ttlMs = daysToKeep * 24 * 60 * 60 * 1000;
@@ -1317,7 +1329,7 @@ export const useSettingsStore = defineStore('settings', {
       console.debug(
         `[settings] cleanupOldDeletionRecords 修剪 ${prunedCount} 条记录 (cutoff=${new Date(cutoffTime).toISOString()})`,
       );
-      await this.updateSyncByType(targetType, updates);
+      await this.updateSyncByType(type, updates);
     },
 
     /**
@@ -1510,13 +1522,7 @@ export const useSettingsStore = defineStore('settings', {
      */
     updateSyncProgress(progress: {
       stage?:
-        | ''
-        | 'downloading'
-        | 'uploading'
-        | 'applying'
-        | 'merging'
-        | 'preparing'
-        | 'finalizing';
+        '' | 'downloading' | 'uploading' | 'applying' | 'merging' | 'preparing' | 'finalizing';
       message?: string;
       current?: number;
       total?: number;

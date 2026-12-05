@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from 'src/stores/auth';
 import { useBooksStore } from 'src/stores/books';
-import { getLocalStorageUsage } from 'src/services/local-storage-usage';
+import { estimateLocalStorageBytes } from 'src/services/local-storage-usage';
 import { formatFileSize } from 'src/utils/format';
 
 withDefaults(
@@ -23,8 +23,7 @@ const localBytes = ref<number | null>(null);
 
 const refreshLocalBytes = async () => {
   try {
-    const report = await getLocalStorageUsage();
-    localBytes.value = report.measuredTotalBytes;
+    localBytes.value = await estimateLocalStorageBytes();
   } catch {
     // Best-effort meter; ignore errors in restricted contexts.
   }
@@ -125,7 +124,9 @@ const openStorageSettings = () => {
   color: rgba(244, 241, 234, 0.78);
   text-align: left;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
 }
 
 .storage-pill:hover {
@@ -200,7 +201,9 @@ const openStorageSettings = () => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
 }
 
 .storage-rail-btn:hover {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import AssistantAvatar from 'src/components/layout/AssistantAvatar.vue';
 import DesktopUpdateSection from './DesktopUpdateSection.vue';
 import SettingsPanel from './form/SettingsPanel.vue';
@@ -6,14 +7,14 @@ import SettingsSection from './form/SettingsSection.vue';
 import { APP_DISPLAY_VERSION } from 'src/constants/build-info';
 import { useI18n } from 'vue-i18n';
 import { useIssueReportUrl } from 'src/composables/useIssueReportUrl';
-import { PROJECT_REPO_URL, READER_SITE_URL } from 'src/utils/project-links';
+import { PROJECT_REPO_URL, getReaderSiteUrl } from 'src/utils/project-links';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const version = APP_DISPLAY_VERSION;
 const githubUrl = PROJECT_REPO_URL;
 const issueReportUrl = useIssueReportUrl();
-const authorUrl = READER_SITE_URL;
+const authorUrl = computed(() => getReaderSiteUrl(locale.value));
 const author = 'Salted Fish Stories';
 const upstreamUrl = 'https://github.com/rozx/Tsukuyomi';
 </script>
@@ -70,7 +71,12 @@ const upstreamUrl = 'https://github.com/rozx/Tsukuyomi';
 
         <p class="about-credit">
           {{ t('settingsUi.about.openSourceCreditPrefix') }}
-          <a class="about-credit-link" :href="upstreamUrl" target="_blank" rel="noopener noreferrer">
+          <a
+            class="about-credit-link"
+            :href="upstreamUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             Tsukuyomi
           </a>
           {{ t('settingsUi.about.openSourceCreditSuffix') }}

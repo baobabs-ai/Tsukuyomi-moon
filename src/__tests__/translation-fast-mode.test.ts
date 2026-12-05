@@ -42,7 +42,12 @@ function makeModel(overrides: Partial<AIModel> = {}): AIModel {
 
 function makeParagraphs(): Paragraph[] {
   return [
-    { id: 'p1', text: '横浜の馬車道で鳴海圭一が待っていた。', translations: [], selectedTranslationId: '' },
+    {
+      id: 'p1',
+      text: '横浜の馬車道で鳴海圭一が待っていた。',
+      translations: [],
+      selectedTranslationId: '',
+    },
     { id: 'p2', text: 'アイスクリンの香りが漂う。', translations: [], selectedTranslationId: '' },
   ];
 }
@@ -85,10 +90,7 @@ describe('Fast / Direct Translation Mode', () => {
 
     vi.spyOn(AIServiceFactory, 'getService').mockReturnValue({
       generateText: vi.fn(
-        (
-          _config: unknown,
-          request: TextGenerationRequest,
-        ): Promise<TextGenerationResult> => {
+        (_config: unknown, request: TextGenerationRequest): Promise<TextGenerationResult> => {
           turnCount++;
           capturedTools = request.tools ?? [];
           return Promise.resolve({
@@ -101,8 +103,14 @@ describe('Fast / Direct Translation Mode', () => {
                   name: 'add_translation_batch',
                   arguments: JSON.stringify({
                     paragraphs: [
-                      { paragraph_id: 'p1', translated_text: 'Keiichi Narumi waited on Bashamichi in Yokohama.' },
-                      { paragraph_id: 'p2', translated_text: 'The scent of aisukurin drifted through the air.' },
+                      {
+                        paragraph_id: 'p1',
+                        translated_text: 'Keiichi Narumi waited on Bashamichi in Yokohama.',
+                      },
+                      {
+                        paragraph_id: 'p2',
+                        translated_text: 'The scent of aisukurin drifted through the air.',
+                      },
                     ],
                   }),
                 },
@@ -120,8 +128,14 @@ describe('Fast / Direct Translation Mode', () => {
       content: JSON.stringify({
         success: true,
         accepted_paragraphs: [
-          { paragraph_id: 'p1', translated_text: 'Keiichi Narumi waited on Bashamichi in Yokohama.' },
-          { paragraph_id: 'p2', translated_text: 'The scent of aisukurin drifted through the air.' },
+          {
+            paragraph_id: 'p1',
+            translated_text: 'Keiichi Narumi waited on Bashamichi in Yokohama.',
+          },
+          {
+            paragraph_id: 'p2',
+            translated_text: 'The scent of aisukurin drifted through the air.',
+          },
         ],
       }),
     });
@@ -207,12 +221,16 @@ describe('Fast / Direct Translation Mode', () => {
       });
     });
 
-    await TranslationService.translate(paragraphs, makeModel({ thinkingLevel: 'provider-default' }), {
-      languages: captureExecutionLanguages('en-US', 'en-US'),
-      aiProcessingStore: store as never,
-      bookId: 'book-1',
-      workflowMode: 'fast',
-    });
+    await TranslationService.translate(
+      paragraphs,
+      makeModel({ thinkingLevel: 'provider-default' }),
+      {
+        languages: captureExecutionLanguages('en-US', 'en-US'),
+        aiProcessingStore: store as never,
+        bookId: 'book-1',
+        workflowMode: 'fast',
+      },
+    );
 
     expect(capturedConfig?.thinkingLevel).toBe('low');
     const userMsg = capturedHistory.find((m) => m.role === 'user')?.content ?? '';
@@ -255,12 +273,16 @@ describe('Fast / Direct Translation Mode', () => {
     });
     expect(fastThinking).toBe('none');
 
-    await TranslationService.translate(paragraphs, makeModel({ thinkingLevel: 'provider-default' }), {
-      languages: captureExecutionLanguages('en-US', 'en-US'),
-      aiProcessingStore: store as never,
-      bookId: 'book-1',
-      workflowMode: 'deep',
-    });
+    await TranslationService.translate(
+      paragraphs,
+      makeModel({ thinkingLevel: 'provider-default' }),
+      {
+        languages: captureExecutionLanguages('en-US', 'en-US'),
+        aiProcessingStore: store as never,
+        bookId: 'book-1',
+        workflowMode: 'deep',
+      },
+    );
     expect(loopSpy).toHaveBeenCalledTimes(2);
     expect(deepToolNames).toContain('update_task_status');
     expect(deepToolNames).toContain('add_translation_batch');
@@ -440,24 +462,23 @@ describe('Fast / Direct Translation Mode', () => {
           },
         },
       ],
-      generateText: vi.fn(
-        (): Promise<TextGenerationResult> =>
-          Promise.resolve({
-            text: '',
-            reasoningContent: '**Non-streamed Reasoning**',
-            toolCalls: [
-              {
-                id: 'c1',
-                type: 'function',
-                function: {
-                  name: 'add_translation_batch',
-                  arguments: JSON.stringify({
-                    paragraphs: [{ paragraph_id: 'p1', translated_text: 'Done' }],
-                  }),
-                },
+      generateText: vi.fn((): Promise<TextGenerationResult> =>
+        Promise.resolve({
+          text: '',
+          reasoningContent: '**Non-streamed Reasoning**',
+          toolCalls: [
+            {
+              id: 'c1',
+              type: 'function',
+              function: {
+                name: 'add_translation_batch',
+                arguments: JSON.stringify({
+                  paragraphs: [{ paragraph_id: 'p1', translated_text: 'Done' }],
+                }),
               },
-            ],
-          }),
+            },
+          ],
+        }),
       ),
       aiServiceConfig: { apiKey: 'k', baseUrl: '', model: 'gemini-2.5-flash' },
       taskType: 'translation',
@@ -476,5 +497,199 @@ describe('Fast / Direct Translation Mode', () => {
       .map((call) => String(call[1]))
       .filter((msg) => msg.includes('**Non-streamed Reasoning**'));
     expect(finalOnlyWrites).toHaveLength(1);
+  });
+
+  test('does not drop chapter title translation on chunk 0 in Fast Mode when paragraphs submit first', async () => {
+    const store = makeAIStore();
+    const onTitleExtracted = vi.fn();
+    let turn = 0;
+
+    vi.spyOn(ToolRegistry, 'handleToolCall').mockImplementation((toolCall) => {
+      if (toolCall.function.name === 'add_translation_batch') {
+        return Promise.resolve({
+          tool_call_id: toolCall.id,
+          role: 'tool',
+          name: 'add_translation_batch',
+          content: JSON.stringify({
+            success: true,
+            accepted_paragraphs: [
+              { paragraph_id: 'p1', translated_text: 'Paragraph 1 translated.' },
+            ],
+          }),
+        });
+      }
+      return Promise.resolve({
+        tool_call_id: toolCall.id,
+        role: 'tool',
+        name: 'update_chapter_title',
+        content: JSON.stringify({
+          success: true,
+          new_title_translation: 'Chapter 1: Dawn',
+        }),
+      });
+    });
+
+    const result = await executeToolCallLoop({
+      languages: captureExecutionLanguages('en-US', 'en-US'),
+      history: [
+        { role: 'system', content: 'fast system' },
+        { role: 'user', content: 'translate chapter' },
+      ],
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'add_translation_batch',
+            description: 'submit batch',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+        {
+          type: 'function',
+          function: {
+            name: 'update_chapter_title',
+            description: 'update title',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+      ],
+      generateText: vi.fn((): Promise<TextGenerationResult> => {
+        turn++;
+        if (turn === 1) {
+          return Promise.resolve({
+            text: '',
+            toolCalls: [
+              {
+                id: 'c1',
+                type: 'function',
+                function: {
+                  name: 'add_translation_batch',
+                  arguments: JSON.stringify({
+                    paragraphs: [
+                      { paragraph_id: 'p1', translated_text: 'Paragraph 1 translated.' },
+                    ],
+                  }),
+                },
+              },
+            ],
+          });
+        }
+        return Promise.resolve({
+          text: '',
+          toolCalls: [
+            {
+              id: 'c2',
+              type: 'function',
+              function: {
+                name: 'update_chapter_title',
+                arguments: JSON.stringify({
+                  chapter_id: 'ch-1',
+                  title_translation: 'Chapter 1: Dawn',
+                }),
+              },
+            },
+          ],
+        });
+      }),
+      aiServiceConfig: { apiKey: 'k', baseUrl: '', model: 'gemini-2.5-flash' },
+      taskType: 'translation',
+      chunkText: '[1] [ID: p1] 第一章',
+      paragraphIds: ['p1'],
+      bookId: 'book-1',
+      chunkIndex: 0,
+      chapterTitle: '第一章 黎明',
+      onTitleExtracted,
+      handleAction: vi.fn(),
+      onToast: undefined,
+      taskId: 'task-fast-title-1',
+      aiProcessingStore: store as never,
+      logLabel: 'TestFastTitle',
+      fastMode: true,
+    });
+
+    expect(turn).toBe(2);
+    expect(result.status).toBe('end');
+    expect(result.paragraphs.get('p1')).toBe('Paragraph 1 translated.');
+    expect(result.titleTranslation).toBe('Chapter 1: Dawn');
+    expect(onTitleExtracted).toHaveBeenCalledWith('Chapter 1: Dawn');
+  });
+
+  test('terminates cleanly without infinite loop in Fast Mode if model ignores chapter title reminder', async () => {
+    const store = makeAIStore();
+    let turn = 0;
+
+    vi.spyOn(ToolRegistry, 'handleToolCall').mockResolvedValue({
+      tool_call_id: 'c1',
+      role: 'tool',
+      name: 'add_translation_batch',
+      content: JSON.stringify({
+        success: true,
+        accepted_paragraphs: [{ paragraph_id: 'p1', translated_text: 'Paragraph 1 translated.' }],
+      }),
+    });
+
+    const result = await executeToolCallLoop({
+      languages: captureExecutionLanguages('en-US', 'en-US'),
+      history: [{ role: 'user', content: 'translate' }],
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'add_translation_batch',
+            description: 'submit batch',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+        {
+          type: 'function',
+          function: {
+            name: 'update_chapter_title',
+            description: 'update title',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+      ],
+      generateText: vi.fn((): Promise<TextGenerationResult> => {
+        turn++;
+        if (turn === 1) {
+          return Promise.resolve({
+            text: '',
+            toolCalls: [
+              {
+                id: 'c1',
+                type: 'function',
+                function: {
+                  name: 'add_translation_batch',
+                  arguments: JSON.stringify({
+                    paragraphs: [
+                      { paragraph_id: 'p1', translated_text: 'Paragraph 1 translated.' },
+                    ],
+                  }),
+                },
+              },
+            ],
+          });
+        }
+        return Promise.resolve({ text: 'Done!' });
+      }),
+      aiServiceConfig: { apiKey: 'k', baseUrl: '', model: 'gemini-2.5-flash' },
+      taskType: 'translation',
+      chunkText: '[1] [ID: p1] 第一章',
+      paragraphIds: ['p1'],
+      bookId: 'book-1',
+      chunkIndex: 0,
+      chapterTitle: '第一章 黎明',
+      handleAction: vi.fn(),
+      onToast: undefined,
+      taskId: 'task-fast-title-2',
+      aiProcessingStore: store as never,
+      logLabel: 'TestFastTitleBound',
+      fastMode: true,
+      maxTurns: 10,
+    });
+
+    expect(turn).toBe(2);
+    expect(result.status).toBe('end');
+    expect(result.paragraphs.get('p1')).toBe('Paragraph 1 translated.');
   });
 });

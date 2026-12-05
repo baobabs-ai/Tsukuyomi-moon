@@ -65,8 +65,7 @@ export default {
       deleteConfirmMessage:
         '确定要永久删除云端书库中的所有已同步数据吗？当前浏览器中的本地书籍会保留，并会关闭云端同步以免再次上传。此操作无法撤销。',
       deleteSucceeded: '已删除云端书库数据',
-      deleteSucceededDetail:
-        '已关闭云端同步，本地书籍不会被重新上传。需要重新备份时再开启即可。',
+      deleteSucceededDetail: '已关闭云端同步，本地书籍不会被重新上传。需要重新备份时再开启即可。',
       deleteFailed: '删除云端书库数据失败',
       panelSignIn: '登录开启云端同步',
       providerCloud: '云端书库',
@@ -85,8 +84,7 @@ export default {
       oauthAccountExists: '该邮箱已注册账号，请改用邮箱和密码登录。',
       syncBeforeSignOutFailed:
         '同步未完成，因此你仍保持登录，本地数据未被删除。请处理同步错误后重试，或选择“直接退出（不同步）”。',
-      signOutFailed:
-        '无法连接服务器结束会话。你仍保持登录，本地数据已保留。请检查网络后重试。',
+      signOutFailed: '无法连接服务器结束会话。你仍保持登录，本地数据已保留。请检查网络后重试。',
       accountDisabled: '此账号已被停用，请联系站点管理员。',
     },
     planReader: '阅读版',
@@ -166,7 +164,8 @@ export default {
       maintenanceTitle: '维护与审计日志',
       maintenanceDescription: '立即执行过期会话、孤立缓存对象及 90 天不活跃免费备份清理。',
       runMaintenance: '立即执行维护清理',
-      maintenanceSuccess: '维护完成：删除 {blobs} 个过期对象，清理 {libraries} 个不活跃免费云端书库。',
+      maintenanceSuccess:
+        '维护完成：删除 {blobs} 个过期对象，清理 {libraries} 个不活跃免费云端书库。',
       auditTitle: '最近管理操作',
       auditEmpty: '暂无管理操作记录。',
       auditColTime: '时间',
@@ -174,6 +173,9 @@ export default {
       auditColAction: '操作',
       auditColTarget: '目标用户',
       auditColDetails: '详情',
+      prevPage: '上一页',
+      nextPage: '下一页',
+      pageRange: '显示第 {start}–{end} 条，共 {total} 条',
     },
   },
 };

@@ -2,6 +2,8 @@ export const SESSION_COOKIE_NAME = 'sf_session';
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder('utf-8');
 
 export function jsonResponse(
   body: unknown,
@@ -22,42 +24,85 @@ export function errorResponse(
   code: string,
   error: string,
   extra?: Record<string, unknown>,
+  extraHeaders?: Record<string, string>,
 ): Response {
-  return jsonResponse({ error, code, ...extra }, status);
+  return jsonResponse({ error, code, ...extra }, status, extraHeaders);
+}
+
+/**
+ * Streams a Request or Response body with a hard byte limit so an oversized or chunked payload
+ * with an omitted/spoofed Content-Length cannot exhaust Worker memory.
+ */
+export async function readBodyBytesCapped(
+  source: Request | Response,
+  maxBytes: number,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; reason: 'too_large' | 'read_error' }> {
+  const declaredLength = Number(source.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    return { ok: false, reason: 'too_large' };
+  }
+  if (!source.body) {
+    return { ok: true, bytes: new Uint8Array(0) };
+  }
+
+  const reader = source.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, reason: 'too_large' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, reason: 'read_error' };
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes: merged };
+}
+
+/** Reads a request body as UTF-8 text while enforcing a strict UTF-8 byte cap. */
+export async function readRequestTextCapped(
+  request: Request,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false; reason: 'too_large' | 'read_error' }> {
+  const raw = await readBodyBytesCapped(request, maxBytes);
+  if (!raw.ok) return raw;
+  const text = textDecoder.decode(raw.bytes);
+  if (textEncoder.encode(text).byteLength > maxBytes) {
+    return { ok: false, reason: 'too_large' };
+  }
+  return { ok: true, text };
 }
 
 export async function parseJsonBody<T>(
   request: Request,
   maxBytes: number,
 ): Promise<{ ok: true; data: T } | { ok: false; response: Response }> {
-  const declaredLength = Number(request.headers.get('content-length') ?? '0');
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+  const raw = await readRequestTextCapped(request, maxBytes);
+  if (!raw.ok) {
     return {
       ok: false,
-      response: errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request payload exceeds size limit'),
-    };
-  }
-
-  let rawText: string;
-  try {
-    rawText = await request.text();
-  } catch {
-    return {
-      ok: false,
-      response: errorResponse(400, 'INVALID_BODY', 'Could not read request body'),
-    };
-  }
-
-  const byteLength = new TextEncoder().encode(rawText).byteLength;
-  if (byteLength > maxBytes) {
-    return {
-      ok: false,
-      response: errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request payload exceeds size limit'),
+      response:
+        raw.reason === 'too_large'
+          ? errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request payload exceeds size limit')
+          : errorResponse(400, 'INVALID_BODY', 'Could not read request body'),
     };
   }
 
   try {
-    const data = JSON.parse(rawText) as T;
+    const data = JSON.parse(raw.text) as T;
     if (data === null || typeof data !== 'object') {
       return {
         ok: false,

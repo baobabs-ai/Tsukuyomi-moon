@@ -227,7 +227,7 @@ export function stripAppSettingsCredentials<T extends AppSettings>(settings: T):
 export const MAX_CLOUD_INLINE_COVER_BYTES = 64 * 1024;
 const INLINE_BASE64_IMAGE_PREFIX = /^data:image\/[^;]+;base64,/i;
 
-function isOversizedInlineCoverUrl(url: string | undefined): boolean {
+export function isOversizedInlineCoverUrl(url: string | undefined): boolean {
   return (
     typeof url === 'string' &&
     INLINE_BASE64_IMAGE_PREFIX.test(url) &&
@@ -235,14 +235,58 @@ function isOversizedInlineCoverUrl(url: string | undefined): boolean {
   );
 }
 
-function stripNovelOversizedInlineCover(novel: Novel): Novel {
+export function stripNovelOversizedInlineCover(novel: Novel): Novel {
   if (!novel?.cover || !isOversizedInlineCoverUrl(novel.cover.url)) return novel;
   const { cover: _cover, ...rest } = novel;
   return rest;
 }
 
-function stripOversizedInlineCoverHistory(covers: CoverHistoryItem[]): CoverHistoryItem[] {
+export function stripOversizedInlineCoverHistory(covers: CoverHistoryItem[]): CoverHistoryItem[] {
   return covers.filter((item) => !isOversizedInlineCoverUrl(item?.url));
+}
+
+/**
+ * Returns true if the input contains any credentials or oversized (>64 KiB) inline base64 covers
+ * that `stripCloudCredentials` will modify. Used by CloudSyncService to avoid reusing an
+ * unstripped preparedManifest.
+ */
+export function hasCloudStrippableContent(input: {
+  appSettings: AppSettings;
+  aiModels: AIModel[];
+  novels?: Novel[];
+  coverHistory?: CoverHistoryItem[];
+}): boolean {
+  const settings = input.appSettings;
+  if (
+    settings &&
+    typeof settings === 'object' &&
+    (settings.tavilyApiKey !== undefined ||
+      settings.firecrawlApiKey !== undefined ||
+      settings.apiKeysUpdatedAt !== undefined)
+  ) {
+    return true;
+  }
+  if (
+    input.aiModels.some(
+      (model) =>
+        model &&
+        typeof model === 'object' &&
+        (model.apiKey !== '' || model.customHeaders !== undefined),
+    )
+  ) {
+    return true;
+  }
+  if (
+    input.novels?.some((novel) =>
+      Boolean(novel?.cover && isOversizedInlineCoverUrl(novel.cover.url)),
+    )
+  ) {
+    return true;
+  }
+  if (input.coverHistory?.some((item) => isOversizedInlineCoverUrl(item?.url))) {
+    return true;
+  }
+  return false;
 }
 
 /**
