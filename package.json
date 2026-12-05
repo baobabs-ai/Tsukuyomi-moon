@@ -69,6 +69,7 @@
     "primeicons": "^7.0.0",
     "primevue": "^4.5.5",
     "quasar": "^2.20.1",
+    "stripe": "^23.2.0",
     "uuid": "^14.0.1",
     "vue": "^3.5.46",
     "vue-i18n": "^11.4.18",
@@ -76,6 +77,7 @@
     "zod": "^4"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.3",
     "@eslint/js": "^9.39.4",
     "@intlify/message-compiler": "11.4.18",
     "@intlify/unplugin-vue-i18n": "^11.2.8",

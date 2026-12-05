@@ -4,7 +4,9 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToastWithHistory } from 'src/composables/useToastHistory';
 import type { AIModel, AIModelDefaultTasks, AIProvider } from 'src/services/ai/types/ai-model';
 import { useAIModelsStore } from 'src/stores/ai-models';
+import { useAuthStore } from 'src/stores/auth';
 import { useSettingsStore } from 'src/stores/settings';
+import { createDefaultManagedAIModel, isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
 import { useI18n } from 'vue-i18n';
 import { cloneDeep } from 'lodash';
 
@@ -62,6 +64,7 @@ function buildAIModelDefaults(formData: Partial<AIModel>): AIModel['isDefault'] 
 function createAIPageContext() {
   const { t } = useI18n();
   const aiModelsStore = useAIModelsStore();
+  const authStore = useAuthStore();
   const settingsStore = useSettingsStore();
   const confirm = useConfirm();
   const toast = useToastWithHistory();
@@ -284,9 +287,38 @@ function createAIPageContext() {
 
   const generateId = (): string => uuidv4();
 
+  const isManagedModel = (model: AIModel): boolean => isManagedAiBaseUrl(model.baseUrl);
+  const canAddManagedModel = computed(
+    () =>
+      authStore.isAuthenticated &&
+      !aiModels.value.some((model) => isManagedAiBaseUrl(model.baseUrl)),
+  );
+
   const addModel = () => {
     selectedModel.value = null;
     showAddDialog.value = true;
+  };
+
+  const addManagedModel = async () => {
+    if (aiModels.value.some((model) => isManagedAiBaseUrl(model.baseUrl))) {
+      toast.add({
+        severity: 'info',
+        summary: t('aiUi.managedAlreadyExists'),
+        life: 3000,
+      });
+      return;
+    }
+    const managedModel = createDefaultManagedAIModel({
+      setAsDefault: aiModels.value.length === 0,
+    });
+    await aiModelsStore.addModel(managedModel);
+    toast.add({
+      severity: 'success',
+      summary: t('aiUi.added'),
+      detail: t('aiUi.managedAdded', { name: managedModel.name }),
+      life: 3000,
+      onRevert: () => aiModelsStore.deleteModel(managedModel.id),
+    });
   };
 
   const editModel = (model: AIModel) => {
@@ -500,7 +532,10 @@ function createAIPageContext() {
     hasDefaultTasks: (model: AIModel) =>
       Object.values(model.isDefault).some((task) => task?.enabled === true),
     formatApiKey,
+    isManagedModel,
+    canAddManagedModel,
     addModel,
+    addManagedModel,
     editModel,
     duplicateModel,
     deleteModel,

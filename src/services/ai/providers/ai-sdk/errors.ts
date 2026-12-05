@@ -124,11 +124,15 @@ export function providerError(error: unknown, secrets?: readonly (string | undef
   }
 
   const clean = new Error(sanitizedMessage) as Error & {
+    code?: string;
     statusCode?: number;
     isRetryable?: boolean;
     url?: string;
   };
   clean.name = typeof error.name === 'string' && error.name ? error.name : 'Error';
+  if ('code' in error && typeof error.code === 'string') {
+    clean.code = error.code;
+  }
   if ('statusCode' in error && typeof error.statusCode === 'number') {
     clean.statusCode = error.statusCode;
   }

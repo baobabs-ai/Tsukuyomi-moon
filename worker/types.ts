@@ -25,6 +25,30 @@ export interface D1Database {
   batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
 }
 
+export interface DoSqlCursor<T extends Record<string, unknown> = Record<string, unknown>> {
+  toArray(): T[];
+  one(): T;
+}
+
+export interface DoSqlStorage {
+  exec<T extends Record<string, unknown> = Record<string, unknown>>(
+    query: string,
+    ...bindings: unknown[]
+  ): DoSqlCursor<T>;
+}
+
+export interface DoStorageAdapter {
+  sql: DoSqlStorage;
+  transactionSync<T>(closure: () => T): T;
+  getAlarm(): Promise<number | null>;
+  setAlarm(scheduledTime: number): Promise<void>;
+  deleteAlarm(): Promise<void>;
+}
+
+export interface WorkerExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
 export interface R2ObjectHead {
   key: string;
   size: number;
@@ -56,9 +80,142 @@ export interface AssetsFetcher {
   fetch(request: Request): Promise<Response>;
 }
 
+export interface WalletSnapshot {
+  subBalanceMicro: number;
+  subExpiresAt: number;
+  topupBalanceMicro: number;
+  starterBalanceMicro: number;
+  activeHoldsMicro: number;
+  availableForStandardMicro: number;
+  availableForStarterModelsMicro: number;
+  frozen: boolean;
+}
+
+export interface ReserveHoldInput {
+  holdId: string;
+  estimatedMicro: number;
+  model: string;
+  starterEligible: boolean;
+  ttlMs?: number;
+  now?: number;
+}
+
+export type ReserveHoldResult =
+  | {
+      ok: true;
+      holdId: string;
+      reservedMicro: number;
+      expiresAt: number;
+      balance: WalletSnapshot;
+    }
+  | {
+      ok: false;
+      reason: 'frozen' | 'insufficient_credits' | 'already_settled';
+      requiredMicro: number;
+      balance: WalletSnapshot;
+    };
+
+export interface SettleHoldInput {
+  holdId: string;
+  actualMicro: number;
+  metadata?: Record<string, unknown>;
+  now?: number;
+}
+
+export interface SettleHoldResult {
+  ok: true;
+  alreadySettled: boolean;
+  chargedMicro: number;
+  balance: WalletSnapshot;
+}
+
+export interface GrantCreditsInput {
+  txId: string;
+  kind: string;
+  starterDeltaMicro?: number;
+  subDeltaMicro?: number;
+  subSetMicro?: number;
+  subExpiresAt?: number;
+  topupDeltaMicro?: number;
+  metadata?: Record<string, unknown>;
+  now?: number;
+}
+
+export interface GrantCreditsResult {
+  ok: true;
+  alreadyApplied: boolean;
+  balance: WalletSnapshot;
+}
+
+export interface ClawbackCreditsInput {
+  txId: string;
+  kind?: string;
+  amountMicro: number;
+  targetBucket?: 'topup' | 'sub' | 'starter' | 'auto';
+  freezeAccount?: boolean;
+  metadata?: Record<string, unknown>;
+  now?: number;
+}
+
+export interface ClawbackCreditsResult {
+  ok: true;
+  alreadyApplied: boolean;
+  balance: WalletSnapshot;
+}
+
+export interface LedgerEntryDto {
+  txId: string;
+  kind: string;
+  starterDeltaMicro: number;
+  subDeltaMicro: number;
+  topupDeltaMicro: number;
+  totalDeltaMicro: number;
+  metadata: Record<string, unknown>;
+  createdAt: number;
+}
+
+export interface LedgerListResult {
+  entries: LedgerEntryDto[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CreditLedgerRpc {
+  reserveHold(input: ReserveHoldInput): Promise<ReserveHoldResult>;
+  attachGenerationId(holdId: string, generationId: string): Promise<boolean>;
+  settleHold(input: SettleHoldInput): Promise<SettleHoldResult>;
+  grantCredits(input: GrantCreditsInput): Promise<GrantCreditsResult>;
+  clawbackCredits(input: ClawbackCreditsInput): Promise<ClawbackCreditsResult>;
+  setFrozen(frozen: boolean, now?: number): Promise<WalletSnapshot>;
+  getBalance(now?: number): Promise<WalletSnapshot>;
+  listEntries(limit?: number, offset?: number): Promise<LedgerListResult>;
+}
+
+export interface CreditLedgerNamespace {
+  getByName(name: string): CreditLedgerRpc;
+}
+
+export type ManagedModelTier = 'starter' | 'standard' | 'premium';
+export type ManagedModelRecommendation = 'fast' | 'deep';
+
+export interface ManagedModelDto {
+  id: string;
+  object: 'model';
+  owned_by: string;
+  name: string;
+  tier: ManagedModelTier;
+  starterEligible: boolean;
+  maxInputMicroPerM: number;
+  maxOutputMicroPerM: number;
+  defaultMaxTokens: number;
+  recommendedFor: ManagedModelRecommendation;
+}
+
 export interface WorkerEnv {
   DB: D1Database;
   LIBRARY_BUCKET: R2Bucket;
+  CREDIT_LEDGER?: CreditLedgerNamespace;
   ASSETS?: AssetsFetcher;
   /** Optional 32-byte base64 key for per-user AES-256-GCM encryption at rest in R2 */
   SYNC_ENCRYPTION_KEY?: string;
@@ -75,6 +232,18 @@ export interface WorkerEnv {
   ADMIN_USER_IDS?: string;
   /** Optional Cloudflare Turnstile site key exposed to the frontend */
   TURNSTILE_SITE_KEY?: string;
+  /** Optional Cloudflare Turnstile secret key for server-side siteverify */
+  TURNSTILE_SECRET_KEY?: string;
+  /** Optional comma-separated expected hostnames for Turnstile verification */
+  TURNSTILE_EXPECTED_HOSTNAMES?: string;
+  /** Optional Turnstile siteverify URL override for testing */
+  TURNSTILE_VERIFY_ENDPOINT?: string;
+  /** OpenRouter API key for Salted Fish Managed AI proxy */
+  OPENROUTER_API_KEY?: string;
+  /** Optional OpenRouter API base URL override (defaults to https://openrouter.ai/api/v1) */
+  OPENROUTER_BASE_URL?: string;
+  /** Optional billing markup multiplier over OpenRouter USD cost (defaults to 1.35) */
+  OPENROUTER_COST_MULTIPLIER?: string;
   /** Optional Google OAuth endpoints override for testing */
   GOOGLE_TOKEN_ENDPOINT?: string;
   GOOGLE_USERINFO_ENDPOINT?: string;

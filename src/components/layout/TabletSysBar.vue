@@ -10,6 +10,7 @@ import SyncStatusPanel from 'src/components/sync/SyncStatusPanel.vue';
 import TaskCenterChip from 'src/components/task-center/TaskCenterChip.vue';
 import NotificationBadge from 'src/components/layout/NotificationBadge.vue';
 import AccountChip from 'src/components/auth/AccountChip.vue';
+import CreditsPill from 'src/components/billing/CreditsPill.vue';
 import { useAssistantToggle } from 'src/composables/layout/useAssistantToggle';
 import { usePortrait } from 'src/composables/usePortrait';
 import { APP_NAME } from 'src/constants/app';
@@ -97,6 +98,7 @@ const syncChip = computed(() => {
         <span :class="syncChip.labelClass">{{ syncChip.label }}</span>
       </button>
 
+      <CreditsPill chip-class="system-bar-chip tst-chip" />
       <AccountChip chip-class="system-bar-chip tst-chip" />
 
       <div class="tst-sep" />

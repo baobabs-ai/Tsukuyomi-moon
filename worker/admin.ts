@@ -1,4 +1,4 @@
-import { errorResponse, jsonResponse, parseJsonBody } from './http';
+import { errorResponse, jsonResponse, parseJsonBody, parseJsonObject } from './http';
 import { runScheduledMaintenance } from './maintenance';
 import {
   deleteUserCloudLibrary,
@@ -304,18 +304,6 @@ async function handleRunMaintenance(env: WorkerEnv, admin: PublicUser): Promise<
   return jsonResponse({ ok: true, ...result });
 }
 
-function parseAuditDetails(raw: string | null): Record<string, unknown> {
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
 async function handleListAuditLogs(url: URL, env: WorkerEnv): Promise<Response> {
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
   const rows = await env.DB.prepare(
@@ -335,7 +323,7 @@ async function handleListAuditLogs(url: URL, env: WorkerEnv): Promise<Response> 
       adminEmail: row.admin_email,
       action: row.action,
       targetUserId: row.target_user_id,
-      details: parseAuditDetails(row.details_json),
+      details: parseJsonObject(row.details_json),
       createdAt: Number(row.created_at),
     })),
   });

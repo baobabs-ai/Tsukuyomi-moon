@@ -1,0 +1,639 @@
+// @vitest-environment node
+import type { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { handleWorkerRequest } from '../index';
+import {
+  createStripeClient,
+  STRIPE_API_VERSION,
+  verifyStripeWebhookEvent,
+} from '../stripe-client';
+import type { R2Bucket, WalletSnapshot, WorkerEnv, WorkerExecutionContext } from '../types';
+import { apiRequest, createTestEnv, extractSessionCookie } from './harness';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function createAwaitableCtx(): { ctx: WorkerExecutionContext; flush: () => Promise<void> } {
+  const pending: Promise<unknown>[] = [];
+  return {
+    ctx: {
+      waitUntil(promise: Promise<unknown>) {
+        pending.push(promise);
+      },
+    },
+    async flush() {
+      while (pending.length > 0) {
+        const batch = pending.splice(0, pending.length);
+        await Promise.all(batch);
+      }
+    },
+  };
+}
+
+describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Starter Trial', () => {
+  let sqlite: DatabaseSync;
+  let r2: R2Bucket & { store: Map<string, string> };
+  let env: WorkerEnv;
+
+  beforeEach(() => {
+    ({ sqlite, r2, env } = createTestEnv());
+    env.OPENROUTER_API_KEY = 'sk-or-v1-test-secret-key';
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sqlite.close();
+  });
+
+  async function registerUser(
+    email: string,
+    options: {
+      password?: string;
+      displayName?: string;
+      turnstileToken?: string;
+      referralCode?: string;
+      ip?: string;
+    } = {},
+  ) {
+    const res = await handleWorkerRequest(
+      apiRequest('/api/auth/register', {
+        method: 'POST',
+        headers: options.ip ? { 'cf-connecting-ip': options.ip } : undefined,
+        body: {
+          email,
+          password: options.password ?? 'StrongPassword123!',
+          ...(options.displayName ? { displayName: options.displayName } : {}),
+          ...(options.turnstileToken !== undefined
+            ? { turnstileToken: options.turnstileToken }
+            : {}),
+          ...(options.referralCode !== undefined ? { referralCode: options.referralCode } : {}),
+        },
+      }),
+      env,
+    );
+    const json = (await res.json()) as {
+      user?: { id: string; email: string };
+      trialGranted?: boolean;
+      code?: string;
+    };
+    return { res, json, cookie: extractSessionCookie(res), userId: json.user?.id ?? '' };
+  }
+
+  describe('Turnstile verification, starter trial anti-abuse & referral attribution', () => {
+    it('grants 100 starter credits on signup, enforces Turnstile when configured, and blocks Gmail alias + IP farming', async () => {
+      // 1) With TURNSTILE_SECRET_KEY configured, missing or failed token is rejected with 403 TURNSTILE_FAILED
+      env.TURNSTILE_SECRET_KEY = 'turnstile-test-secret';
+      const missingToken = await registerUser('bot@example.com');
+      expect(missingToken.res.status).toBe(403);
+      expect(missingToken.json.code).toBe('TURNSTILE_FAILED');
+
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: false, 'error-codes': ['invalid-input-response'] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+      const badToken = await registerUser('bot@example.com', { turnstileToken: 'bad-token' });
+      expect(badToken.res.status).toBe(403);
+      expect(badToken.json.code).toBe('TURNSTILE_FAILED');
+
+      // Valid Turnstile response succeeds and grants 100_000 starter microcredits
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, hostname: 'app.saltedfishstories.com' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+      const first = await registerUser('Jane.Doe+trial1@gmail.com', {
+        turnstileToken: 'valid-token-1',
+        ip: '203.0.113.50',
+      });
+      expect(first.res.status).toBe(201);
+      expect(first.json.trialGranted).toBe(true);
+
+      const balRes = await handleWorkerRequest(
+        apiRequest('/api/billing/balance', { cookie: first.cookie }),
+        env,
+      );
+      expect(balRes.status).toBe(200);
+      const bal = (await balRes.json()) as WalletSnapshot & {
+        trialClaimedAt: number | null;
+        referralCode: string | null;
+      };
+      expect(bal.starterBalanceMicro).toBe(100_000);
+      expect(bal.availableForStarterModelsMicro).toBe(100_000);
+      expect(bal.availableForStandardMicro).toBe(0);
+      expect(bal.trialClaimedAt).not.toBeNull();
+      expect(typeof bal.referralCode).toBe('string');
+      expect(bal.referralCode!.length).toBeGreaterThanOrEqual(6);
+
+      // Turnstile disabled -> bypassed cleanly for remaining anti-abuse checks
+      delete env.TURNSTILE_SECRET_KEY;
+
+      // 2) Same canonical Gmail address (dots + +alias + googlemail.com) registers cleanly
+      //    but receives NO second starter grant!
+      const aliasDup = await registerUser('janedoe+alt@googlemail.com', { ip: '203.0.113.51' });
+      expect(aliasDup.res.status).toBe(201);
+      expect(aliasDup.json.trialGranted).toBe(false);
+      const aliasBal = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: aliasDup.cookie }), env)
+      ).json()) as WalletSnapshot;
+      expect(aliasBal.starterBalanceMicro).toBe(0);
+
+      // 3) Per-IP 30-day cap: max 2 grants per IP (2nd distinct email on .50 succeeds, 3rd gets 0)
+      const secondOnIp = await registerUser('second@example.com', { ip: '203.0.113.50' });
+      expect(secondOnIp.res.status).toBe(201);
+      expect(secondOnIp.json.trialGranted).toBe(true);
+
+      const thirdOnIp = await registerUser('third@example.com', { ip: '203.0.113.50' });
+      expect(thirdOnIp.res.status).toBe(201);
+      expect(thirdOnIp.json.trialGranted).toBe(false);
+      const thirdBal = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: thirdOnIp.cookie }), env)
+      ).json()) as WalletSnapshot;
+      expect(thirdBal.starterBalanceMicro).toBe(0);
+
+      // After 31 days elapse, IP window resets and a new account on .50 can claim again
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31 * DAY_MS);
+      const afterReset = await registerUser('fourth@example.com', { ip: '203.0.113.50' });
+      expect(afterReset.res.status).toBe(201);
+      expect(afterReset.json.trialGranted).toBe(true);
+    });
+
+    it('attributes valid referral codes on register and Google OAuth while rejecting self-referrals', async () => {
+      const referrer = await registerUser('Alice.Smith@gmail.com', { ip: '198.51.100.1' });
+      const refBal = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: referrer.cookie }), env)
+      ).json()) as { referralCode: string };
+      const code = refBal.referralCode;
+      expect(code).toBeTruthy();
+
+      // Self-referral via canonical Gmail alias must be ignored (no referral row created)
+      const selfAlt = await registerUser('alicesmith+self@gmail.com', {
+        referralCode: code,
+        ip: '198.51.100.2',
+      });
+      expect(selfAlt.res.status).toBe(201);
+      const selfRow = sqlite
+        .prepare('SELECT id FROM referrals WHERE referee_user_id = ?')
+        .get(selfAlt.userId);
+      expect(selfRow).toBeUndefined();
+
+      // Legitimate password signup with referralCode records signed_up referral
+      const friend = await registerUser('friend@example.com', {
+        referralCode: code.toLowerCase(),
+        ip: '198.51.100.3',
+      });
+      expect(friend.res.status).toBe(201);
+      const refRow = sqlite
+        .prepare(
+          'SELECT referrer_user_id, referee_user_id, status FROM referrals WHERE referee_user_id = ?',
+        )
+        .get(friend.userId) as { referrer_user_id: string; referee_user_id: string; status: string };
+      expect(refRow).toEqual({
+        referrer_user_id: referrer.userId,
+        referee_user_id: friend.userId,
+        status: 'signed_up',
+      });
+
+      // Google OAuth with ?ref=<code> attributes referral + grants starter credits + sets email_verified_at
+      env.GOOGLE_CLIENT_ID = 'google-client-id';
+      env.GOOGLE_CLIENT_SECRET = 'google-client-secret';
+      const startRes = await handleWorkerRequest(
+        apiRequest(`/api/auth/google?ref=${encodeURIComponent(code)}`),
+        env,
+      );
+      expect(startRes.status).toBe(302);
+      const state = new URL(startRes.headers.get('location')!).searchParams.get('state')!;
+      const binding = /sf_oauth_binding=([^;]+)/.exec(startRes.headers.get('set-cookie') ?? '')![1]!;
+
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ access_token: 'tok' }), { status: 200 }),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              sub: 'google-ref-sub-1',
+              email: 'google-friend@example.com',
+              email_verified: true,
+              name: 'Google Friend',
+            }),
+            { status: 200 },
+          ),
+        );
+
+      const cbRes = await handleWorkerRequest(
+        apiRequest(`/api/auth/google/callback?code=c&state=${encodeURIComponent(state)}`, {
+          cookie: `sf_oauth_binding=${binding}`,
+          headers: { 'cf-connecting-ip': '198.51.100.4' },
+        }),
+        env,
+      );
+      expect(cbRes.status).toBe(302);
+      const googleCookie = extractSessionCookie(cbRes);
+      const googleBal = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: googleCookie }), env)
+      ).json()) as WalletSnapshot & { trialClaimedAt: number | null };
+      expect(googleBal.starterBalanceMicro).toBe(100_000);
+      expect(googleBal.trialClaimedAt).not.toBeNull();
+
+      const googleUser = sqlite
+        .prepare('SELECT id, email_verified_at, referred_by_user_id FROM users WHERE google_sub = ?')
+        .get('google-ref-sub-1') as {
+        id: string;
+        email_verified_at: number | null;
+        referred_by_user_id: string | null;
+      };
+      expect(googleUser.email_verified_at).not.toBeNull();
+      expect(googleUser.referred_by_user_id).toBe(referrer.userId);
+    });
+  });
+
+  describe('OpenRouter Managed AI Proxy & Billing API', () => {
+    it('serves curated models and enforces auth, allowlist (400), starter/balance (402), and freeze (403)', async () => {
+      // Unauthenticated rejected with 401
+      expect((await handleWorkerRequest(apiRequest('/api/billing/balance'), env)).status).toBe(401);
+      expect(
+        (await handleWorkerRequest(apiRequest('/api/managed-ai/v1/models'), env)).status,
+      ).toBe(401);
+
+      const user = await registerUser('reader@example.com', { ip: '198.51.100.20' });
+
+      // Curated models list is OpenAI-compatible with tier/starterEligible metadata
+      const modelsRes = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/models', { cookie: user.cookie }),
+        env,
+      );
+      expect(modelsRes.status).toBe(200);
+      const modelsJson = (await modelsRes.json()) as {
+        object: string;
+        data: Array<{ id: string; starterEligible: boolean; tier: string }>;
+      };
+      expect(modelsJson.object).toBe('list');
+      expect(modelsJson.data.some((m) => m.id === 'google/gemini-2.5-flash' && m.starterEligible)).toBe(
+        true,
+      );
+      expect(modelsJson.data.some((m) => m.id === 'google/gemini-2.5-pro' && !m.starterEligible)).toBe(
+        true,
+      );
+
+      // Non-allowlisted model -> 400 MODEL_NOT_ALLOWED
+      const badModelRes = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: { model: 'evil/unlisted-model', messages: [{ role: 'user', content: 'hi' }] },
+        }),
+        env,
+      );
+      expect(badModelRes.status).toBe(400);
+      expect(((await badModelRes.json()) as { code: string }).code).toBe('MODEL_NOT_ALLOWED');
+
+      // Starter-only user trying a non-starter model (google/gemini-2.5-pro) -> 402 INSUFFICIENT_CREDITS
+      const proBlocked = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'google/gemini-2.5-pro',
+            messages: [{ role: 'user', content: 'Translate this' }],
+            max_tokens: 1000,
+          },
+        }),
+        env,
+      );
+      expect(proBlocked.status).toBe(402);
+      const proErr = (await proBlocked.json()) as {
+        code: string;
+        starterEligible: boolean;
+        balance: WalletSnapshot;
+        error: { code: string; message: string };
+      };
+      expect(proErr.code).toBe('INSUFFICIENT_CREDITS');
+      expect(proErr.error.code).toBe('INSUFFICIENT_CREDITS');
+      expect(proErr.starterEligible).toBe(false);
+      expect(proErr.balance.starterBalanceMicro).toBe(100_000);
+      expect(proErr.balance.availableForStandardMicro).toBe(0);
+
+      // Frozen account -> 403 ACCOUNT_FROZEN even on starter-eligible model
+      await env.CREDIT_LEDGER!.getByName(user.userId).setFrozen(true);
+      const frozenRes = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'google/gemini-2.5-flash',
+            messages: [{ role: 'user', content: 'hello' }],
+          },
+        }),
+        env,
+      );
+      expect(frozenRes.status).toBe(403);
+      expect(((await frozenRes.json()) as { code: string }).code).toBe('ACCOUNT_FROZEN');
+    });
+
+    it('proxies streaming SSE without buffering, ignores comments & duplicate finish_reason, and settles exact usage.cost', async () => {
+      const user = await registerUser('streamer@example.com', { ip: '198.51.100.30' });
+      const { ctx, flush } = createAwaitableCtx();
+
+      const sseChunks = [
+        ': OPENROUTER PROCESSING\n\n',
+        'data: {"id":"gen-stream-99","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello "},"finish_reason":null}]}\n\n',
+        'data: {"id":"gen-stream-99","choices":[{"index":0,"delta":{"content":"world"},"finish_reason":"stop"}]}\n\n',
+        // OpenRouter 2026 repeats finish_reason on the final usage chunk before [DONE]
+        'data: {"id":"gen-stream-99","choices":[{"index":0,"delta":{"content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":15,"total_tokens":135,"cost":0.004}}\n\n',
+        'data: [DONE]\n\n',
+      ];
+      const encoder = new TextEncoder();
+      const upstreamStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const chunk of sseChunks) controller.enqueue(encoder.encode(chunk));
+          controller.close();
+        },
+      });
+
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(upstreamStream, {
+          status: 200,
+          headers: {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'x-generation-id': 'gen-stream-99',
+          },
+        }),
+      );
+
+      const res = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'google/gemini-2.5-flash',
+            stream: true,
+            max_tokens: 500,
+            messages: [{ role: 'user', content: 'Translate: こんにちは' }],
+          },
+        }),
+        env,
+        ctx,
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('text/event-stream');
+      expect(res.headers.get('x-generation-id')).toBe('gen-stream-99');
+
+      // Verify OpenRouter headers & hashed user attribution (never raw userId or deprecated usage flags)
+      const [calledUrl, calledInit] = fetchSpy.mock.calls[0]!;
+      expect(calledUrl).toBe('https://openrouter.ai/api/v1/chat/completions');
+      const headers = new Headers((calledInit as RequestInit).headers);
+      expect(headers.get('authorization')).toBe('Bearer sk-or-v1-test-secret-key');
+      expect(headers.get('http-referer')).toBe('https://app.saltedfishstories.com');
+      expect(headers.get('x-openrouter-title')).toBe('Salted Fish Translator');
+      const sentBody = JSON.parse((calledInit as RequestInit).body as string) as Record<
+        string,
+        unknown
+      >;
+      expect(typeof sentBody.user).toBe('string');
+      expect((sentBody.user as string).length).toBe(24);
+      expect(sentBody.user).not.toBe(user.userId);
+      expect(sentBody.usage).toBeUndefined();
+      expect(sentBody.stream_options).toBeUndefined();
+
+      // Consume the stream verbatim and await waitUntil settlement
+      const receivedText = await res.text();
+      expect(receivedText).toBe(sseChunks.join(''));
+      await flush();
+
+      // 0.004 USD * 1.35 * 1_000_000 = 5_400 microcredits deducted from starter_balance
+      const bal = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: user.cookie }), env)
+      ).json()) as WalletSnapshot;
+      expect(bal.activeHoldsMicro).toBe(0);
+      expect(bal.starterBalanceMicro).toBe(100_000 - 5_400);
+
+      // Ledger lists both starter_grant and usage entry
+      const ledgerRes = await handleWorkerRequest(
+        apiRequest('/api/billing/ledger?limit=10&offset=0', { cookie: user.cookie }),
+        env,
+      );
+      expect(ledgerRes.status).toBe(200);
+      const ledgerJson = (await ledgerRes.json()) as {
+        total: number;
+        entries: Array<{ kind: string; totalDeltaMicro: number }>;
+      };
+      expect(ledgerJson.total).toBe(2);
+      expect(ledgerJson.entries[0]?.kind).toBe('usage');
+      expect(ledgerJson.entries[0]?.totalDeltaMicro).toBe(-5_400);
+      expect(ledgerJson.entries[1]?.kind).toBe('starter_grant');
+      expect(ledgerJson.entries[1]?.totalDeltaMicro).toBe(100_000);
+    });
+
+    it('settles non-streaming completions, releases holds on upstream errors (preserving Retry-After), and never leaks upstream 402 as user 402', async () => {
+      const user = await registerUser('nonstream@example.com', { ip: '198.51.100.31' });
+      const { ctx, flush } = createAwaitableCtx();
+
+      // 1) Non-streaming 200 OK settles immediately
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'gen-sync-1',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'Done' } }],
+            usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60, cost: 0.002 },
+          }),
+          {
+            status: 200,
+            headers: {
+              'content-type': 'application/json',
+              'x-generation-id': 'gen-sync-1',
+            },
+          },
+        ),
+      );
+
+      const okRes = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'google/gemini-2.5-flash',
+            stream: false,
+            max_tokens: 200,
+            messages: [{ role: 'user', content: 'Hi' }],
+          },
+        }),
+        env,
+        ctx,
+      );
+      expect(okRes.status).toBe(200);
+      await flush();
+
+      const bal1 = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: user.cookie }), env)
+      ).json()) as WalletSnapshot;
+      // 0.002 * 1.35 * 1_000_000 = 2_700 microcredits
+      expect(bal1.starterBalanceMicro).toBe(100_000 - 2_700);
+      expect(bal1.activeHoldsMicro).toBe(0);
+
+      // 2) Upstream 429 releases hold immediately and preserves Retry-After
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'Provider rate limit' } }), {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '12' },
+        }),
+      );
+      const rateRes = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'google/gemini-2.5-flash',
+            messages: [{ role: 'user', content: 'Hi again' }],
+          },
+        }),
+        env,
+        ctx,
+      );
+      expect(rateRes.status).toBe(429);
+      expect(rateRes.headers.get('retry-after')).toBe('12');
+      await flush();
+
+      // 3) Upstream 402 (OpenRouter platform key exhausted) maps to 503 (never confuses user with 402)
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'OpenRouter credits exhausted' } }), {
+          status: 402,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+      const platformErr = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'google/gemini-2.5-flash',
+            messages: [{ role: 'user', content: 'Hi third' }],
+          },
+        }),
+        env,
+        ctx,
+      );
+      expect(platformErr.status).toBe(503);
+      await flush();
+
+      // Balance unchanged and zero active holds remain
+      const bal2 = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: user.cookie }), env)
+      ).json()) as WalletSnapshot;
+      expect(bal2.starterBalanceMicro).toBe(100_000 - 2_700);
+      expect(bal2.activeHoldsMicro).toBe(0);
+    });
+
+    it('aborts upstream fetch on client disconnect mid-stream and leaves generation_id hold for DO alarm reconciliation', async () => {
+      const user = await registerUser('disconnect@example.com', { ip: '198.51.100.32' });
+      const { ctx, flush } = createAwaitableCtx();
+
+      let capturedSignal: AbortSignal | undefined;
+      const encoder = new TextEncoder();
+      const slowStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'data: {"id":"gen-disc-1","choices":[{"index":0,"delta":{"content":"part 1"}}]}\n\n',
+            ),
+          );
+          // Leave stream open to simulate client cancelling before completion
+        },
+      });
+
+      vi.spyOn(globalThis, 'fetch').mockImplementationOnce((_url, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return Promise.resolve(
+          new Response(slowStream, {
+            status: 200,
+            headers: {
+              'content-type': 'text/event-stream; charset=utf-8',
+              'x-generation-id': 'gen-disc-1',
+            },
+          }),
+        );
+      });
+
+      const res = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'google/gemini-2.5-flash',
+            stream: true,
+            max_tokens: 500,
+            messages: [{ role: 'user', content: 'Long chapter' }],
+          },
+        }),
+        env,
+        ctx,
+      );
+      expect(res.status).toBe(200);
+
+      // Read first chunk then disconnect
+      const reader = res.body!.getReader();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      await reader.cancel();
+      await flush();
+
+      expect(capturedSignal?.aborted).toBe(true);
+      // Hold remains active with generation_id attached so DO alarm can settle non-cancelable provider cost
+      const bal = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: user.cookie }), env)
+      ).json()) as WalletSnapshot;
+      expect(bal.activeHoldsMicro).toBeGreaterThan(0);
+
+      // Alarm runs after hold TTL expires: first gets 404 (defers +30s), then 200 with $0.003 cost
+      const ledgerCore = env.CREDIT_LEDGER!.getByName(user.userId) as unknown as {
+        reconcileExpiredHolds(
+          now?: number,
+        ): Promise<{ settled: number; deferred: number; released: number }>;
+      };
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response('pending', { status: 404 }))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ data: { id: 'gen-disc-1', total_cost: 0.003 } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+      const afterTtl = Date.now() + 185_000;
+      expect(await ledgerCore.reconcileExpiredHolds(afterTtl)).toEqual({
+        settled: 0,
+        deferred: 1,
+        released: 0,
+      });
+      expect(await ledgerCore.reconcileExpiredHolds(afterTtl + 35_000)).toEqual({
+        settled: 1,
+        deferred: 0,
+        released: 0,
+      });
+
+      const finalBal = (await (
+        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: user.cookie }), env)
+      ).json()) as WalletSnapshot;
+      expect(finalBal.activeHoldsMicro).toBe(0);
+      // 0.003 USD * 1.35 * 1_000_000 = 4_050 microcredits
+      expect(finalBal.starterBalanceMicro).toBe(100_000 - 4_050);
+    });
+  });
+
+  // Reference r2 to ensure test harness fixture stays wired cleanly
+  it('retains existing R2 bucket isolation and initializes Workers-safe Stripe v23 client + webhook verifier', async () => {
+    expect(r2.store.size).toBe(0);
+    expect(STRIPE_API_VERSION).toBe('2026-09-30.endive');
+    const stripe = createStripeClient('sk_test_123');
+    const payload = JSON.stringify({ id: 'evt_test_1', object: 'event', type: 'invoice.paid' });
+    const secret = 'whsec_test_secret_12345';
+    const sig = await stripe.webhooks.generateTestHeaderStringAsync({
+      payload,
+      secret,
+    });
+    const event = await verifyStripeWebhookEvent(payload, sig, secret);
+    expect(event.id).toBe('evt_test_1');
+    expect(event.type).toBe('invoice.paid');
+  });
+});

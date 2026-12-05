@@ -14,6 +14,11 @@ import {
   taskCancelToasts,
   taskErrorToast,
 } from './task-status-toasts';
+import { useAIModelsStore } from 'src/stores/ai-models';
+import { useCreditsStore } from 'src/stores/credits';
+import { onManagedAiBillingError, onManagedAiSettled } from 'src/services/managed-ai-events';
+import { ensureDefaultManagedModelSeeded } from 'src/services/managed-ai-preset';
+import { captureReferralCodeFromUrl } from 'src/utils/referral';
 import {
   useAskUserStore,
   type AskUserBatchPayload,
@@ -189,14 +194,39 @@ export function useMainLayoutShell() {
   const taskQueue = useTaskQueueStore();
   configureTaskQueue({ notify: (message) => toast.add(message) });
 
+  const creditsStore = useCreditsStore();
+  const aiModelsStore = useAIModelsStore();
+  let unsubscribeManagedSettled: (() => void) | null = null;
+  let unsubscribeManagedBillingError: (() => void) | null = null;
+
+  const seedManagedModelIfEligible = async () => {
+    const snapshot = creditsStore.wallet ?? (await creditsStore.refreshBalance());
+    if (!snapshot) return;
+    await ensureDefaultManagedModelSeeded(aiModelsStore, snapshot.availableForStarterModelsMicro);
+  };
+
   onMounted(async () => {
+    captureReferralCodeFromUrl();
+    unsubscribeManagedSettled = onManagedAiSettled(() => {
+      void creditsStore.refreshBalance();
+    });
+    unsubscribeManagedBillingError = onManagedAiBillingError((detail) => {
+      creditsStore.handleBillingError(detail);
+    });
+
     if (!settingsStore.isLoaded) await settingsStore.loadSettings();
     const signedInUser = await authStore.initSession();
     notifyOAuthRedirectError();
     notifyAuthNotice();
     setupAutoSync();
-    if (signedInUser && settingsStore.cloudSync.enabled) {
-      void performAutoSync().then(() => authStore.refreshCloudStatus());
+    if (signedInUser) {
+      if (settingsStore.cloudSync.enabled) {
+        void performAutoSync()
+          .then(() => authStore.refreshCloudStatus())
+          .then(() => seedManagedModelIfEligible());
+      } else {
+        void seedManagedModelIfEligible();
+      }
     }
     void taskQueue.ensureStarted();
 
@@ -210,6 +240,10 @@ export function useMainLayoutShell() {
 
   onUnmounted(() => {
     stopAutoSync();
+    unsubscribeManagedSettled?.();
+    unsubscribeManagedSettled = null;
+    unsubscribeManagedBillingError?.();
+    unsubscribeManagedBillingError = null;
   });
 
   return {

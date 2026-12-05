@@ -1,4 +1,5 @@
 import { buildModelServiceConfig } from '../core/model-config';
+import { isManagedAiBaseUrl } from '../core/managed-ai';
 import type { AIModel } from 'src/services/ai/types/ai-model';
 import { requiresBaseUrl } from 'src/services/ai/types/ai-model';
 import type { AIConfigResult } from 'src/services/ai/types/ai-service';
@@ -90,7 +91,7 @@ export class ConfigService {
     const timeout = setTimeout(() => controller.abort(), 30000);
     try {
       if (signal.aborted) throw new DOMException('aborted', 'AbortError');
-      if (!model.apiKey?.trim())
+      if (!isManagedAiBaseUrl(model.baseUrl) && !model.apiKey?.trim())
         throw new LocalizedError('API_KEY_REQUIRED', 'aiUi.apiKeyRequired', {}, locale);
       if (!model.model?.trim())
         throw new LocalizedError('MODEL_ID_REQUIRED', 'aiUi.identifierRequired', {}, locale);

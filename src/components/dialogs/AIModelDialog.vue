@@ -22,6 +22,7 @@ import { AIServiceFactory } from 'src/services/ai';
 import { useModelConfiguration } from 'src/composables/ai-page/useModelConfiguration';
 import { modelRejectsTemperature } from 'src/services/ai/core/temperature-support';
 import { isGeminiFlashModel } from 'src/services/ai/core/model-config';
+import { isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
 const { t } = useI18n();
 
 const props = withDefaults(
@@ -151,7 +152,11 @@ const fieldValidations = (): ReadonlyArray<{
 }> => [
   { field: 'name', message: 'aiUi.nameRequired', ok: () => !!formData.value.name?.trim() },
   { field: 'model', message: 'aiUi.identifierRequired', ok: () => !!formData.value.model?.trim() },
-  { field: 'apiKey', message: 'aiUi.apiKeyRequired', ok: () => !!formData.value.apiKey?.trim() },
+  {
+    field: 'apiKey',
+    message: 'aiUi.apiKeyRequired',
+    ok: () => isManagedAiBaseUrl(formData.value.baseUrl) || !!formData.value.apiKey?.trim(),
+  },
   {
     field: 'baseUrl',
     message: 'aiUi.urlRequired',
@@ -250,7 +255,7 @@ const canTestDisabled = computed(
     isTesting.value ||
     isFetchingConfig.value ||
     !formData.value.model?.trim() ||
-    !formData.value.apiKey?.trim() ||
+    (!isManagedAiBaseUrl(formData.value.baseUrl) && !formData.value.apiKey?.trim()) ||
     (requiresBaseUrl(formData.value.provider) && !formData.value.baseUrl?.trim()),
 );
 const thinkingLevels = computed(() => [
@@ -276,9 +281,9 @@ const captureSnapshot = () => {
   initialFormSnapshot.value = cloneDeep(formData.value);
 };
 
-// 获取可用模型列表的前置条件：必须有 API Key，且需要地址的提供商必须有 baseUrl
+// 获取可用模型列表的前置条件：托管端点无需 API Key，其余提供商必须有 API Key 且按需填写 baseUrl
 const canFetchModels = (): boolean => {
-  if (!formData.value.apiKey?.trim()) return false;
+  if (!isManagedAiBaseUrl(formData.value.baseUrl) && !formData.value.apiKey?.trim()) return false;
   if (requiresBaseUrl(formData.value.provider) && !formData.value.baseUrl?.trim()) return false;
   return true;
 };
@@ -289,8 +294,7 @@ const buildModelsRequestConfig = (
 ): Parameters<(typeof AIServiceFactory)['getAvailableModels']>[1] => {
   const baseUrl = formData.value.baseUrl;
   const config: Parameters<(typeof AIServiceFactory)['getAvailableModels']>[1] = {
-    // apiKey 由 canFetchModels() 保证非空
-    apiKey: formData.value.apiKey!,
+    apiKey: formData.value.apiKey ?? '',
     baseUrl,
     useCorsProxy: formData.value.useCorsProxy,
     signal,

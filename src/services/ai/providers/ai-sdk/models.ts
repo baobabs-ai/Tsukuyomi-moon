@@ -147,6 +147,7 @@ export async function listModels(provider: AIProvider, config: ListConfig): Prom
   const url =
     provider === 'openai' ? `${normalizeBaseUrl(config.baseUrl)}/models` : `${base}/v1beta/models`;
   const secrets = collectRequestSecrets(config);
+  const hasApiKey = Boolean(config.apiKey?.trim());
   const response = await fetchModelListSafe(
     createProxyFetch(config.useCorsProxy, undefined, secrets),
     url,
@@ -154,7 +155,9 @@ export async function listModels(provider: AIProvider, config: ListConfig): Prom
       headers: {
         'Content-Type': 'application/json',
         ...(provider === 'openai'
-          ? { Authorization: `Bearer ${config.apiKey}` }
+          ? hasApiKey
+            ? { Authorization: `Bearer ${config.apiKey}` }
+            : {}
           : { 'x-goog-api-key': config.apiKey }),
         ...config.customHeaders,
       },
