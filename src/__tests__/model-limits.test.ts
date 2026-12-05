@@ -1,5 +1,6 @@
 import './setup';
 import { describe, expect, it } from 'bun:test';
+import { createDefaultManagedAIModel } from '../services/ai/core/managed-ai';
 import { lookupModelLimits, resolveModelLimits } from '../services/ai/model-limits/resolve';
 
 const catalog = {
@@ -91,6 +92,31 @@ describe('模型上限目录', () => {
       source: 'catalog',
     });
     expect(model.maxInputTokens).toBe(500);
+  });
+
+  it('托管模型的自动输出预算兼容已有配置、目录刷新及手动覆盖', async () => {
+    const model = createDefaultManagedAIModel();
+    const large = { openrouter: { [model.model]: [96_000, 50_000] as const } };
+    const legacy = { ...model, limitsSource: 'catalog' as const, maxOutputTokens: 50_000 };
+    expect(await lookupModelLimits(legacy, large)).toEqual({
+      contextWindow: 96_000,
+      maxOutput: 8192,
+    });
+    expect((await resolveModelLimits(legacy, {})).maxOutput).toBe(8192);
+    expect((await resolveModelLimits({ ...model, maxOutputTokens: 2048 }, large)).maxOutput).toBe(
+      2048,
+    );
+    expect(
+      (await resolveModelLimits(model, { openrouter: { [model.model]: [96_000, 1024] } }))
+        .maxOutput,
+    ).toBe(1024);
+    expect((await resolveModelLimits({ ...legacy, limitsSource: 'manual' }, large)).maxOutput).toBe(
+      50_000,
+    );
+    expect(
+      (await resolveModelLimits({ ...model, baseUrl: 'https://openrouter.ai/api/v1' }, large))
+        .maxOutput,
+    ).toBe(50_000);
   });
 
   it.each([undefined, 'catalog', 'probe', 'manual'] as const)(

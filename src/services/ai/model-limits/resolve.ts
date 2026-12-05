@@ -1,8 +1,10 @@
 import type { AIModel } from 'src/services/ai/types/ai-model';
+import { DEFAULT_MANAGED_MAX_OUTPUT_TOKENS, isManagedAiBaseUrl } from '../core/managed-ai';
 import { normalizeModelId, positiveLimit } from './catalog-types';
 import type { CatalogEntry, LimitsCatalog } from './catalog-types';
 
-type ModelIdentity = Pick<AIModel, 'provider' | 'model'> & Partial<Pick<AIModel, 'baseUrl'>>;
+export type ModelIdentity = Pick<AIModel, 'provider' | 'model'> &
+  Partial<Pick<AIModel, 'baseUrl' | 'maxOutputTokens'>>;
 type ModelLimitsInput = ModelIdentity &
   Pick<AIModel, 'maxInputTokens' | 'maxOutputTokens'> &
   Partial<Pick<AIModel, 'limitsSource'>>;
@@ -55,6 +57,16 @@ function matchingEntries(
     .filter((entry) => positiveLimit(entry[0]) !== undefined);
 }
 
+// 托管账本按请求的输出上限预留余额。模型目录中的能力上限不能提高自动请求预算。
+function automaticOutputLimit(model: ModelIdentity, maxOutput?: number): number | undefined {
+  if (!isManagedAiBaseUrl(model.baseUrl)) return maxOutput;
+  return Math.min(
+    DEFAULT_MANAGED_MAX_OUTPUT_TOKENS,
+    positiveLimit(model.maxOutputTokens) ?? Infinity,
+    maxOutput ?? Infinity,
+  );
+}
+
 export async function lookupModelLimits(
   model: ModelIdentity,
   catalog?: LimitsCatalog,
@@ -72,7 +84,8 @@ export async function lookupModelLimits(
   const outputs = entries
     .map(([, output]) => positiveLimit(output))
     .filter((value): value is number => value !== undefined);
-  return { contextWindow, ...(outputs.length ? { maxOutput: Math.min(...outputs) } : {}) };
+  const maxOutput = automaticOutputLimit(model, outputs.length ? Math.min(...outputs) : undefined);
+  return { contextWindow, ...(maxOutput ? { maxOutput } : {}) };
 }
 
 export async function resolveModelLimits(
@@ -84,7 +97,9 @@ export async function resolveModelLimits(
     if (found) return { ...found, source: 'catalog' };
   }
   const contextWindow = positiveLimit(model.maxInputTokens);
-  const maxOutput = positiveLimit(model.maxOutputTokens);
+  const storedOutput = positiveLimit(model.maxOutputTokens);
+  const maxOutput =
+    model.limitsSource === 'manual' ? storedOutput : automaticOutputLimit(model, storedOutput);
   return {
     ...(contextWindow ? { contextWindow } : {}),
     ...(maxOutput ? { maxOutput } : {}),

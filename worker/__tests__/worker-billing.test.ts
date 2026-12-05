@@ -1,6 +1,8 @@
 // @vitest-environment node
 import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultManagedAIModel } from '../../src/services/ai/core/managed-ai';
+import { resolveModelLimits } from '../../src/services/ai/model-limits/resolve';
 import { handleWorkerRequest } from '../index';
 import {
   createStripeClient,
@@ -334,6 +336,8 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
 
     it('proxies streaming SSE without buffering, ignores comments & duplicate finish_reason, and settles exact usage.cost', async () => {
       const user = await registerUser('streamer@example.com', { ip: '198.51.100.30' });
+      const preset = createDefaultManagedAIModel();
+      const limits = await resolveModelLimits(preset);
       const { ctx, flush } = createAwaitableCtx();
 
       const sseChunks = [
@@ -367,9 +371,9 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
           method: 'POST',
           cookie: user.cookie,
           body: {
-            model: 'google/gemini-2.5-flash',
+            model: preset.model,
             stream: true,
-            max_tokens: 500,
+            max_tokens: limits.maxOutput,
             messages: [{ role: 'user', content: 'Translate: こんにちは' }],
           },
         }),
@@ -392,6 +396,7 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
         string,
         unknown
       >;
+      expect(sentBody.max_tokens).toBe(preset.maxOutputTokens);
       expect(typeof sentBody.user).toBe('string');
       expect((sentBody.user as string).length).toBe(24);
       expect(sentBody.user).not.toBe(user.userId);

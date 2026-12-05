@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { AIModel } from 'src/services/ai/types/ai-model';
 
 export const MANAGED_AI_BASE_URL = '/api/managed-ai/v1';
+export const DEFAULT_MANAGED_MAX_OUTPUT_TOKENS = 8192;
 const MANAGED_AI_PATH_PREFIX = '/api/managed-ai/';
 const DEFAULT_MANAGED_MODEL_ID = 'google/gemini-2.5-flash';
 
@@ -52,7 +53,7 @@ export function createDefaultManagedAIModel(
     temperatureEnabled: true,
     thinkingLevel: 'low',
     maxInputTokens: options.maxInputTokens ?? 1_000_000,
-    maxOutputTokens: options.maxOutputTokens ?? 8192,
+    maxOutputTokens: options.maxOutputTokens ?? DEFAULT_MANAGED_MAX_OUTPUT_TOKENS,
     apiKey: '',
     baseUrl: MANAGED_AI_BASE_URL,
     enabled: true,
