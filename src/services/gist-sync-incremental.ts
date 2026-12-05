@@ -1513,7 +1513,7 @@ async function executePatchBatches(
     const response: any = await octokit.rest.gists.update({
       gist_id: gistId,
       headers: GIST_API_HEADERS,
-      description: 'Tsukuyomi - Moonlit Translator - Manifest-Driven Sync',
+      description: 'Salted Fish Translator - Manifest-Driven Sync',
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       files: batch as any,
     });

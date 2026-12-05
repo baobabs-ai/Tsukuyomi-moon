@@ -24,6 +24,7 @@
       property="og:image"
       content="https://app.saltedfishstories.com/icons/android-chrome-512x512.png"
     />
+    <meta property="og:image:alt" content="The Salted Fish Mermaid" />
     <meta name="twitter:card" content="summary" />
     <meta
       name="twitter:title"
@@ -74,9 +75,10 @@
       content="user-scalable=no, initial-scale=1, maximum-scale=1, minimum-scale=1, width=device-width<% if (ctx.mode.cordova || ctx.mode.capacitor) { %>, viewport-fit=cover<% } %>"
     />
 
-    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16x16.png" />
-    <link rel="icon" type="image/ico" href="favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="<%= ctx.mode.electron ? './' : '/' %>icons/favicon-32x32.png?v=mermaid" />
+    <link rel="icon" type="image/png" sizes="16x16" href="<%= ctx.mode.electron ? './' : '/' %>icons/favicon-16x16.png?v=mermaid" />
+    <link rel="apple-touch-icon" href="<%= ctx.mode.electron ? './' : '/' %>icons/apple-touch-icon.png?v=mermaid" />
+    <link rel="icon" type="image/ico" href="<%= ctx.mode.electron ? './' : '/' %>favicon.ico?v=mermaid" />
 
     <!--
       Tsukuyomi 设计系统字体：

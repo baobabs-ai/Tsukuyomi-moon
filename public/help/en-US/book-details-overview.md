@@ -78,7 +78,7 @@ Settings views show a context label with icon, name, and Translation/Terms/Chara
 
 Same sidebar/workspace structure, with:
 
-- Collapsible contents: the "Collapse contents" / "Expand contents" button at the far left of the top system bar opens or closes the volume and chapter contents. In portrait, the contents opens as an overlay and closes when you tap outside; in landscape, it takes part in the layout. There is no vertical toolbar on the right, so content extends to the right edge; Tsukuyomi opens from the top system bar.
+- Collapsible contents: the "Collapse contents" / "Expand contents" button at the far left of the top system bar opens or closes the volume and chapter contents. In portrait, the contents opens as an overlay and closes when you tap outside; in landscape, it takes part in the layout. There is no vertical toolbar on the right, so content extends to the right edge; Salted Fish opens from the top system bar.
 - Compact chapter toolbar with secondary actions in an overflow menu.
 - Touch-friendly single-column contents cards.
 - Settings expansion shared with desktop across breakpoint changes.

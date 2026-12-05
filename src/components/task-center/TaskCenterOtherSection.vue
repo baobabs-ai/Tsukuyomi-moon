@@ -3,6 +3,8 @@
  * 「其他 AI 活动」区：助手、单段任务、术语翻译等非队列 AI 任务（原「AI 思考」面板的内容）。
  * 不计入队列数量、并发名额与 chip 进度条。点击行打开该任务的详情视图。
  */
+import { presentTaskError } from 'src/services/chapter-task/task-error-presentation';
+import type { AppLocale } from 'src/models/locale';
 import { useI18n } from 'vue-i18n';
 import type { AIProcessingTask } from 'src/stores/ai-processing';
 import { injectTaskCenter } from 'src/composables/task-center/useTaskCenter';
@@ -11,7 +13,7 @@ import TaskCenterSectionHeader from './TaskCenterSectionHeader.vue';
 
 const emit = defineEmits<{ openDetail: [id: string] }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const center = injectTaskCenter();
 
 const statusIcon = (task: AIProcessingTask) => {
@@ -21,7 +23,9 @@ const statusIcon = (task: AIProcessingTask) => {
   return 'pi pi-ban tc-other-muted';
 };
 const description = (task: AIProcessingTask) =>
-  task.chapterTitle?.trim() || task.message?.trim() || task.modelName;
+  task.status === 'error'
+    ? presentTaskError(task.message ?? '', locale.value as AppLocale).summary
+    : task.chapterTitle?.trim() || task.message?.trim() || task.modelName;
 </script>
 
 <template>
@@ -49,7 +53,15 @@ const description = (task: AIProcessingTask) =>
           <button type="button" class="tc-other-main" @click="emit('openDetail', task.id)">
             <i :class="statusIcon(task)" aria-hidden="true" />
             <span class="tc-other-kind">{{ t(`appUi.taskTypes.${task.type}`) }}</span>
-            <span class="tc-other-desc">{{ description(task) }}</span>
+            <span
+              class="tc-other-desc"
+              :class="{ 'tc-other-desc--error': task.status === 'error' }"
+            >
+              <span v-if="task.status === 'error' && task.chapterTitle"
+                >{{ task.chapterTitle }} ·
+              </span>
+              {{ description(task) }}
+            </span>
             <span v-if="center.isUnseen(task.id)" class="tc-other-unseen" aria-hidden="true" />
             <i class="pi pi-angle-right tc-other-chevron" aria-hidden="true" />
           </button>
@@ -125,6 +137,12 @@ const description = (task: AIProcessingTask) =>
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--moon-opacity-80);
+}
+
+.tc-other-desc--error {
+  color: #f0b8b8;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .tc-other-unseen {

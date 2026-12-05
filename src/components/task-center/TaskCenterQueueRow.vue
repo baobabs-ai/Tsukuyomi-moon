@@ -4,13 +4,15 @@
  * 排队中的行可拖动调整顺序。
  */
 import { computed } from 'vue';
+import { presentTaskError } from 'src/services/chapter-task/task-error-presentation';
+import type { AppLocale } from 'src/models/locale';
 import { useI18n } from 'vue-i18n';
 import { injectTaskCenter, type TaskCenterRow } from 'src/composables/task-center/useTaskCenter';
 
 const props = defineProps<{ row: TaskCenterRow }>();
 const emit = defineEmits<{ openDetail: [id: string] }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const center = injectTaskCenter();
 
 const item = computed(() => props.row.item);
@@ -35,6 +37,7 @@ const statusIcon = computed(() => {
 });
 const meta = computed(() => {
   const parts: string[] = [];
+  if (statusIcon.value) parts.push(t(`taskQueueUi.status.${item.value.status}`));
   if (item.value.kind === 'translation' && item.value.mode) {
     parts.push(t(`taskQueueUi.mode.${item.value.mode}`));
   }
@@ -42,7 +45,6 @@ const meta = computed(() => {
     parts.push(t('taskQueueUi.paragraphs', props.row.progress));
   }
   if (item.value.waitingReason === 'book-busy') parts.push(t('taskQueueUi.waitingBookBusy'));
-  if (item.value.status === 'failed' && item.value.error) parts.push(item.value.error.message);
   return parts.join(' · ');
 });
 
@@ -121,10 +123,21 @@ const onDrop = (event: DragEvent) => {
       <span :style="{ width: `${row.progress.percent}%` }" />
     </div>
     <div v-if="meta" class="tc-row-meta">{{ meta }}</div>
+    <div v-if="item.status === 'failed' && item.error" class="tc-row-error">
+      {{ presentTaskError(item.error, locale as AppLocale).summary }}
+    </div>
   </div>
 </template>
 
 <style scoped>
+.tc-row-error {
+  color: #f0b8b8;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
 .tc-row {
   padding: 8px 12px;
   border-bottom: 1px solid var(--white-opacity-6);

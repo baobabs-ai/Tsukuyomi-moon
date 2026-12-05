@@ -1,6 +1,6 @@
 # 📥 AI Import Workspace {#import-guide-section-1}
 
-Give Tsukuyomi novel URLs or files and explain what to import. The assistant reads source text and organizes volumes/chapters. You review the draft before putting the book in your library.
+Give Salted Fish novel URLs or files and explain what to import. The assistant reads source text and organizes volumes/chapters. You review the draft before putting the book in your library.
 
 The workflow is **Add sources → Chat → Review draft → Confirm import**. Ready for preview means the novel is still outside the library; only final confirmation writes it.
 
@@ -13,10 +13,10 @@ Open **AI import** (`/import`):
 | Device  | Entry                                                                                                                                                                                                                    |
 | :------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Desktop | AI import in the left rail                                                                                                                                                                                               |
-| Tablet  | AI import in the left rail. Pick or create a task in the task list; inside a task, All tasks (top left) returns to the list. In portrait, tap the Tsukuyomi preview at the top of the task to slide in the chat          |
-| Mobile  | AI import under Quick actions on Home, or in the + menu of the Library. The top of a task shows what Tsukuyomi is doing; tap it (or the bottom Tsukuyomi button) to open the chat. ‹ (top left) returns to the task list |
+| Tablet  | AI import in the left rail. Pick or create a task in the task list; inside a task, All tasks (top left) returns to the list. In portrait, tap the Salted Fish preview at the top of the task to slide in the chat          |
+| Mobile  | AI import under Quick actions on Home, or in the + menu of the Library. The top of a task shows what Salted Fish is doing; tap it (or the bottom Salted Fish button) to open the chat. ‹ (top left) returns to the task list |
 
-An open task guides you through three steps, Sources → Organize → Import. The top shows each step's progress, and you can tap any step to view it. The bottom has the current step's main button (Let Tsukuyomi organize, Pause, Generate import plan); Confirm import is in the Import step. On desktop and on a tablet in landscape, the chat is docked on the right. On a tablet in portrait and on mobile, the top of the task shows what Tsukuyomi is doing; tap it to open the chat (it slides in from the right on a tablet and rises from the bottom on mobile).
+An open task guides you through three steps, Sources → Organize → Import. The top shows each step's progress, and you can tap any step to view it. The bottom has the current step's main button (Let Salted Fish organize, Pause, Generate import plan); Confirm import is in the Import step. On desktop and on a tablet in landscape, the chat is docked on the right. On a tablet in portrait and on mobile, the top of the task shows what Salted Fish is doing; tap it to open the chat (it slides in from the right on a tablet and rises from the bottom on mobile).
 
 ## First import: an EPUB {#import-guide-section-3}
 
@@ -26,7 +26,7 @@ Follow these steps with an EPUB. URL, TXT, and Markdown examples appear below.
 
 Choose **New task** or **New import task** on an empty page. One task organizes one novel; several files from the same book can share a task.
 
-A new task starts in the Sources step. Choose **Choose files**, or drag the EPUB into the source area. Once a task has sources, choose Add sources below the source list to show this area again. A new source shows **Not read yet** until you send a request or choose **Let Tsukuyomi organize** at the bottom.
+A new task starts in the Sources step. Choose **Choose files**, or drag the EPUB into the source area. Once a task has sources, choose Add sources below the source list to show this area again. A new source shows **Not read yet** until you send a request or choose **Let Salted Fish organize** at the bottom.
 
 ### 2. Explain the goal {#import-guide-section-5}
 
@@ -236,7 +236,7 @@ Deleting the task removes sources, chat, extraction, and undo records. Applied b
 
 | Situation                                         | Next step                                                                                                                                                                     |
 | :------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unread                                            | Send an import request or choose Let Tsukuyomi organize; adding a source does not read it immediately                                                                         |
+| Unread                                            | Send an import request or choose Let Salted Fish organize; adding a source does not read it immediately                                                                         |
 | Inspected, no body                                | Continue organizing to extract chapters                                                                                                                                       |
 | Extracted                                         | Check counts, order, and body in the Organize step, then generate a plan                                                                                                      |
 | Excluded                                          | Specify the source if it should be used                                                                                                                                       |

@@ -44,6 +44,7 @@ import type { Novel } from 'src/models/novel';
 import { desktopRestartGuard } from 'src/services/desktop-restart-guard';
 import type { ToastMessageWithHistoryOptions } from 'src/composables/useToastHistory';
 import { recordToastInHistory } from 'src/composables/useToastHistory';
+import { serializeTaskError } from 'src/services/chapter-task/task-error-presentation';
 import { localizedErrorCode as errorCode } from 'src/utils/localized-error';
 import { translateText } from 'src/i18n/translate';
 import { useSettingsStore } from 'src/stores/settings';
@@ -592,14 +593,7 @@ export const useTaskQueueStore = defineStore('taskQueue', () => {
       if (outcome.status === 'wait' && !current.cancelRequested) {
         next = { ...current, status: 'queued', waitingReason: 'book-busy' };
       } else {
-        const error =
-          outcome.status === 'failed'
-            ? {
-                code: errorCode(outcome.error, 'UNKNOWN'),
-                message:
-                  outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
-              }
-            : undefined;
+        const error = outcome.status === 'failed' ? serializeTaskError(outcome.error) : undefined;
         next = {
           ...current,
           status: outcome.status === 'wait' ? 'cancelled' : outcome.status,

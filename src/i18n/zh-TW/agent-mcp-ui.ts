@@ -63,7 +63,7 @@ export default {
       manualToggle: '手動加入 MCP',
       manualHint: '不使用指南、想自己在 Agent 用戶端裡加入時再展開。',
       webKeepOpen:
-        '使用期間請保持本頁開啟，並且只開一個 Tsukuyomi 分頁：工具來自這個分頁，關閉或重新整理後 Agent 會暫時看不到它們；同時開著多個時，Agent 看到的工具名會帶上分頁後綴。',
+        '使用期間請保持本頁開啟，並且只開一個鹹魚翻譯分頁：工具來自這個分頁，關閉或重新整理後 Agent 會暫時看不到它們；同時開著多個時，Agent 看到的工具名會帶上分頁後綴。',
       webLegacyNative:
         '瀏覽器開著舊版的 WebMCP 實驗開關，中繼無法轉發本頁的工具。請開啟 chrome://flags/#enable-webmcp-testing 把它關閉並重新啟動瀏覽器，或把瀏覽器升級到最新版本。',
       webRelayFailed: 'WebMCP 執行階段載入失敗，請重新整理頁面後重試。',
@@ -81,7 +81,7 @@ export default {
       overviewSearch:
         '要知道一個詞在全書哪些地方出現，用 search_paragraphs（可搜原文、譯文，支援正規表示式）或 count_occurrences（統計次數與章節分布），不要逐章讀取；啟用了本機嵌入時還可以用 search_chapters 依內容描述找章節。這些搜尋以及 get_chapter_paragraphs、list_terms、list_characters、search_help_docs 的關鍵字預設都是精確比對；記不清確切寫法，或原文可能有錯字、異寫時，加上 fuzzy: true 做模糊比對。長篇查最近的譯法：search_paragraphs 加 order: "desc" 和 before_chapter_id。',
       overviewHelp:
-        '使用者問 Tsukuyomi 怎麼用、某個功能在哪裡時，先用 search_help_docs 找到相關文件，再用 get_help_doc 讀完全文後回答，不要憑印象回答。',
+        '使用者問鹹魚翻譯怎麼用、某個功能在哪裡時，先用 search_help_docs 找到相關文件，再用 get_help_doc 讀完全文後回答，不要憑印象回答。',
       overviewWorkflows:
         '常用任務的完整流程就寫在下面的「工作流程」裡；用得少的只列出名稱，需要時用 get_workflow_guide 讀取步驟。MCP 提示詞 translate-chapter、polish-chapter、import-and-translate（prompts/get）給出的是同一份步驟，供使用者直接發起任務。',
       overviewWorkflowsWeb:
@@ -90,10 +90,10 @@ export default {
       ruleNoRepeat:
         '同一段不要重複提交不同的譯文；提交被拒絕時按回傳的原因修正，只重提被拒絕的段落。',
       intro:
-        '這是小說翻譯工具 Tsukuyomi 的使用說明。它透過 MCP 服務（服務名稱 tsukuyomi）提供工具：用這些工具直接讀寫使用者的書庫，結果寫回應用程式，不要只輸出在對話裡。',
+        '這是小說翻譯工具鹹魚翻譯的使用說明。它透過 MCP 服務（服務名稱 tsukuyomi）提供工具：用這些工具直接讀寫使用者的書庫，結果寫回應用程式，不要只輸出在對話裡。',
       introWeb:
-        '這是小說翻譯工具 Tsukuyomi 的使用說明。它執行在使用者的瀏覽器裡，透過 webmcp-local-relay 這個本機中繼提供工具：用這些工具直接讀寫使用者的書庫，結果寫回應用程式，不要只輸出在對話裡。工具來自開啟中的頁面，頁面被關閉或重新整理時會暫時消失。',
-      versionNote: '本指南對應 Tsukuyomi {version}。',
+        '這是小說翻譯工具鹹魚翻譯的使用說明。它執行在使用者的瀏覽器裡，透過 webmcp-local-relay 這個本機中繼提供工具：用這些工具直接讀寫使用者的書庫，結果寫回應用程式，不要只輸出在對話裡。工具來自開啟中的頁面，頁面被關閉或重新整理時會暫時消失。',
+      versionNote: '本指南對應鹹魚翻譯 {version}。',
       overviewVersion:
         'get_app_context 回傳的 app_version 與本指南開頭寫的版本不同時，這份指南已經過期：呼叫 get_quick_start_guide 取得目前版本的指南，用它替換儲存的 AGENTS.md，現有的 MCP 設定不用改。',
       conceptsTitle: '資料模型',
@@ -181,7 +181,7 @@ export default {
       wfRename5: '最後再用 count_occurrences 確認舊譯名已經沒有殘留，並向使用者回報改了多少處。',
       translationRulesTitle: '翻譯規則',
       translationRulesNote:
-        '下面的規則與 Tsukuyomi 內建翻譯使用的是同一份（以簡體中文書寫），翻譯時都要遵守。潤飾、校對另有專門的規則，隨 polish-chapter 工作流程給出。',
+        '下面的規則與鹹魚翻譯內建翻譯使用的是同一份（以簡體中文書寫），翻譯時都要遵守。潤飾、校對另有專門的規則，隨 polish-chapter 工作流程給出。',
       rulesTitle: '規則',
       ruleWriteBack: '所有譯文和設定都透過工具寫回應用程式，不要只貼在對話裡。',
       ruleConfirm:
@@ -200,8 +200,8 @@ export default {
         'UPDATE_SOURCE_MISSING、UPDATE_SOURCE_INVALID：這本書沒有可用的更新來源，請使用者在應用程式裡設定或修復。',
       errOther: '其他錯誤：把工具回傳的錯誤訊息原樣告訴使用者，不要猜測原因後反覆重試。',
       errRelay:
-        '看不到任何 Tsukuyomi 工具，或 webmcp_list_sources 回傳 0 個來源：中繼剛啟動時頁面要二十秒左右才接上，先稍等再試一次；仍然不行時請使用者查看 Tsukuyomi「外部 Agent」頁面第一步的中繼狀態。頁面沒開或 WebMCP 沒開啟時請使用者開啟；顯示「本機有中繼在執行，但本頁還沒有接上」時，表示中繼的 --widget-origin 與頁面位址不一致，依頁面顯示的位址更新 MCP 設定後重新啟動用戶端；顯示「還沒有找到本機中繼」時，表示中繼沒有啟動或連接埠被占用。',
-      title: 'Tsukuyomi 快速上手指南',
+        '看不到任何鹹魚翻譯工具，或 webmcp_list_sources 回傳 0 個來源：中繼剛啟動時頁面要二十秒左右才接上，先稍等再試一次；仍然不行時請使用者查看鹹魚翻譯「外部 Agent」頁面第一步的中繼狀態。頁面沒開或 WebMCP 沒開啟時請使用者開啟；顯示「本機有中繼在執行，但本頁還沒有接上」時，表示中繼的 --widget-origin 與頁面位址不一致，依頁面顯示的位址更新 MCP 設定後重新啟動用戶端；顯示「還沒有找到本機中繼」時，表示中繼沒有啟動或連接埠被占用。',
+      title: '鹹魚翻譯快速上手指南',
       setupTitle: '首次設定（只需做一次）',
       setupIntro:
         '使用者把這份指南交給你，是希望你替他把環境準備好。依序完成下面四步；如果目前的資料夾裡已經有這份指南，並且你能看到後面提到的工具，表示已經設定過，跳過這一節。',
@@ -216,13 +216,13 @@ export default {
       setupFinish:
         '**告訴使用者接下來怎麼做。** 說明專案資料夾的位置，並請他在這個資料夾裡重新啟動或重新載入你，讓 MCP 生效。以後只要在這個資料夾裡啟動，就不用再貼上這份指南。',
       setupPrereqDesktop:
-        '前提：使用者已在 Tsukuyomi 桌面版的「外部 Agent」頁面開啟本機 MCP 服務。連不上時先請使用者確認這一點。',
+        '前提：使用者已在鹹魚翻譯桌面版的「外部 Agent」頁面開啟本機 MCP 服務。連不上時先請使用者確認這一點。',
       setupPrereqWeb:
-        '前提：使用者已在瀏覽器裡開啟 Tsukuyomi，在「外部 Agent」頁面開啟 WebMCP，之後保持 Tsukuyomi 開啟（不必停留在「外部 Agent」頁面）；執行中繼需要 Node.js 22 或更高版本。連不上時先請使用者確認這幾點。',
+        '前提：使用者已在瀏覽器裡開啟鹹魚翻譯，在「外部 Agent」頁面開啟 WebMCP，之後保持鹹魚翻譯開啟（不必停留在「外部 Agent」頁面）；執行中繼需要 Node.js 22 或更高版本。連不上時先請使用者確認這幾點。',
       setupTokenWarning:
         '注意：上面的指令和寫入的 MCP 設定裡包含存取權杖，不要把這個資料夾提交到公開儲存庫。',
       overviewRelay:
-        '先呼叫 webmcp_list_sources 確認 Tsukuyomi 頁面已連線。有些用戶端不直接列出 MCP 工具，而是按需載入：沒看到 webmcp_ 開頭的工具時，先依用戶端的方式搜尋或呼叫，不要直接認定沒連上。如果在工具列表裡看不到下面提到的工具，用 webmcp_list_tools 列出它們，再用 webmcp_call_tool 按名稱呼叫。工具名帶有類似 `_a1b2` 的後綴時，表示使用者同時開著多個 Tsukuyomi 頁面：請使用者只保留一個，或者呼叫時使用帶後綴的完整名稱。',
+        '先呼叫 webmcp_list_sources 確認鹹魚翻譯頁面已連線。有些用戶端不直接列出 MCP 工具，而是按需載入：沒看到 webmcp_ 開頭的工具時，先依用戶端的方式搜尋或呼叫，不要直接認定沒連上。如果在工具列表裡看不到下面提到的工具，用 webmcp_list_tools 列出它們，再用 webmcp_call_tool 按名稱呼叫。工具名帶有類似 `_a1b2` 的後綴時，表示使用者同時開著多個鹹魚翻譯頁面：請使用者只保留一個，或者呼叫時使用帶後綴的完整名稱。',
     },
     activity: {
       title: '呼叫活動',

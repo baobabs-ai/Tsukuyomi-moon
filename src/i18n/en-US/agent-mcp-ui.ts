@@ -69,7 +69,7 @@ export default {
       manualHint:
         'Expand this only if you prefer to add it to your agent client yourself instead of using the guide.',
       webKeepOpen:
-        'Keep this page open while you work, and keep only one Tsukuyomi tab open: the tools come from this tab, and the agent temporarily loses them when it is closed or reloaded. With several tabs open, the tool names the agent sees get a per-tab suffix.',
+        'Keep this page open while you work, and keep only one Salted Fish Translator tab open: the tools come from this tab, and the agent temporarily loses them when it is closed or reloaded. With several tabs open, the tool names the agent sees get a per-tab suffix.',
       webLegacyNative:
         'The browser has an old WebMCP experimental flag turned on, and the relay cannot forward the tools on this page. Open chrome://flags/#enable-webmcp-testing, turn it off and restart the browser, or update the browser to the latest version.',
       webRelayFailed: 'The WebMCP runtime failed to load. Reload the page and try again.',
@@ -88,7 +88,7 @@ export default {
       overviewSearch:
         'To find where a word appears across the book, use search_paragraphs (source or translations, regex supported; order: "desc" with before_chapter_id shows the latest usage first) or count_occurrences (counts per chapter) instead of reading chapter by chapter. With local embedding enabled, search_chapters finds chapters by a description of their content. These searches and the keyword filters of get_chapter_paragraphs, list_terms, list_characters and search_help_docs match exactly by default; add fuzzy: true when unsure of the spelling or the source may have typos or variants.',
       overviewHelp:
-        'When the user asks how to use Tsukuyomi or where a feature is, find the relevant guide with search_help_docs, read it in full with get_help_doc, then answer. Do not answer from memory.',
+        'For questions about the app, find the guide with search_help_docs and read it with get_help_doc before answering.',
       overviewWorkflows:
         'Everyday tasks are described in full under "Workflows" below; rarely used ones are only listed by name, read their steps with get_workflow_guide when needed. The MCP prompts translate-chapter, polish-chapter and import-and-translate (prompts/get) contain the same steps and exist so the user can start a task directly.',
       overviewWorkflowsWeb:
@@ -98,10 +98,10 @@ export default {
       ruleNoRepeat:
         'Do not submit different translations for the same paragraph repeatedly. If a submission is rejected, fix it using the returned reason and resubmit only the rejected paragraphs.',
       intro:
-        "This is the usage guide for Tsukuyomi, a novel translation tool. It provides tools through an MCP server (server name: tsukuyomi): use them to read and write the user's library directly and write results back into the app, not only into the chat.",
+        "This is the usage guide for Salted Fish Translator, a novel translation tool. It provides tools through an MCP server (server name: tsukuyomi): use them to read and write the user's library directly and write results back into the app, not only into the chat.",
       introWeb:
-        "This is the usage guide for Tsukuyomi, a novel translation tool. It runs in the user's browser and provides tools through a local relay called webmcp-local-relay: use them to read and write the user's library directly and write results back into the app, not only into the chat. The tools come from the open page and disappear temporarily when it is closed or reloaded.",
-      versionNote: 'This guide is for Tsukuyomi {version}.',
+        "This is the usage guide for Salted Fish Translator, a novel translation tool. It runs in the user's browser and provides tools through a local relay called webmcp-local-relay: use them to read and write the user's library directly and write results back into the app, not only into the chat. The tools come from the open page and disappear temporarily when it is closed or reloaded.",
+      versionNote: 'This guide is for Salted Fish Translator {version}.',
       overviewVersion:
         'If app_version from get_app_context differs from the version at the top of this guide, the guide is out of date: call get_quick_start_guide and replace the saved AGENTS.md with the result; the MCP configuration stays as it is.',
       conceptsTitle: 'Data model',
@@ -194,7 +194,7 @@ export default {
         'Finally run count_occurrences again to confirm nothing is left, and tell the user how many places changed.',
       translationRulesTitle: 'Translation rules',
       translationRulesNote:
-        'The rules below are the same ones the built-in Tsukuyomi translator uses (they are written in Chinese). Follow them when translating. Polishing and proofreading have rules of their own, which come with the polish-chapter workflow.',
+        'The rules below are the same ones the built-in translator uses (they are written in Chinese). Follow them when translating. Polishing and proofreading have rules of their own, which come with the polish-chapter workflow.',
       rulesTitle: 'Rules',
       ruleWriteBack:
         'Write all translations and settings back to the app through the tools; do not only paste them in the conversation.',
@@ -216,8 +216,8 @@ export default {
       errOther:
         'Other errors: tell the user the error message exactly as the tool returned it; do not guess the cause and retry repeatedly.',
       errRelay:
-        'No Tsukuyomi tools are visible, or webmcp_list_sources returns 0 sources: a page needs about 20 seconds to connect after the relay starts, so retry once first; then ask the user to look at the relay status in step 1 of the Tsukuyomi "External Agent" page. If the page is closed or WebMCP is off, ask them to turn it on. "A relay is running on this computer, but this page is not connected to it" means the relay\'s --widget-origin does not match the page address: update the MCP configuration with the address shown on the page and restart the client. "No local relay found yet" means the relay is not running or its port is taken.',
-      title: 'Tsukuyomi quick start guide',
+        'No Salted Fish Translator tools are visible, or webmcp_list_sources returns 0 sources: wait 20 seconds for the page to connect, then retry. If it still fails, check the relay status in step 1 of the External Agent page. If the page is closed or WebMCP is off, ask them to turn it on. "A relay is running on this computer, but this page is not connected to it" means the relay\'s --widget-origin does not match the page address: update the MCP configuration with the address shown on the page and restart the client. "No local relay found yet" means the relay is not running or its port is taken.',
+      title: 'Salted Fish Translator quick start guide',
       setupTitle: 'First-time setup (once only)',
       setupIntro:
         'The user handed you this guide so that you set things up for them. Complete the four steps below in order. If this guide already exists in the current folder and you can see the tools mentioned later, setup is already done: skip this section.',
@@ -234,13 +234,13 @@ export default {
       setupFinish:
         '**Tell the user what to do next.** Say where the project folder is, and ask them to restart or reload you inside that folder so the MCP takes effect. From then on, starting you in that folder is enough and the guide does not need to be pasted again.',
       setupPrereqDesktop:
-        'Prerequisite: the user has turned on the local MCP server on the External Agent page of the Tsukuyomi desktop app. If you cannot connect, ask the user to confirm this first.',
+        'Prerequisite: the user has turned on the local MCP server on the External Agent page of the Salted Fish Translator desktop app. If you cannot connect, ask the user to confirm this first.',
       setupPrereqWeb:
-        'Prerequisite: the user has Tsukuyomi open in a browser with WebMCP turned on (on the External Agent page), and keeps any Tsukuyomi page open afterwards; it need not be the External Agent page. Running the relay requires Node.js 22 or later. If you cannot connect, ask the user to confirm these points first.',
+        'Prerequisite: the user has Salted Fish Translator open in a browser with WebMCP turned on (on the External Agent page), and keeps any Salted Fish Translator page open afterwards; it need not be the External Agent page. Running the relay requires Node.js 22 or later. If you cannot connect, ask the user to confirm these points first.',
       setupTokenWarning:
         'Note: the command above and the MCP configuration it writes contain an access token. Do not commit this folder to a public repository.',
       overviewRelay:
-        'Call webmcp_list_sources first to confirm the Tsukuyomi page is connected. Some clients load MCP tools on demand: if no webmcp_ tools are listed, look them up the way your client does before concluding nothing is connected. If the tools mentioned below are missing from your tool list, list them with webmcp_list_tools and call them by name with webmcp_call_tool. Tool names with a suffix such as `_a1b2` mean the user has several Tsukuyomi pages open: ask them to keep only one, or call the tools by their full suffixed names.',
+        'Call webmcp_list_sources first to confirm the Salted Fish Translator page is connected. Some clients load MCP tools on demand: if no webmcp_ tools are listed, look them up the way your client does before concluding nothing is connected. If the tools mentioned below are missing from your tool list, list them with webmcp_list_tools and call them by name with webmcp_call_tool. Tool names with a suffix such as `_a1b2` mean the user has several Salted Fish Translator pages open: ask them to keep only one, or call the tools by their full suffixed names.',
     },
     activity: {
       title: 'Call activity',
@@ -313,7 +313,7 @@ export default {
       'polish-chapter':
         'Review and polish an already translated chapter for terminology consistency, character voice, and prose quality.',
       'import-and-translate':
-        'Import a novel from URL or local text into Tsukuyomi and immediately start translating chapters.',
+        'Import a novel from URL or local text into Salted Fish Translator and immediately start translating chapters.',
     },
     tools: {
       get_app_context:

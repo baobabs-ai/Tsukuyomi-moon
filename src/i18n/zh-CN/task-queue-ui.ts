@@ -1,5 +1,15 @@
 export default {
   taskQueueUi: {
+    errors: {
+      missingKey: '请在 AI 模型中为此模型添加 API 密钥，然后重试。',
+      geminiMinute: 'Gemini 已达到每分钟 {limit} 次请求的上限。',
+      geminiDay: 'Gemini 已达到每天 {limit} 次请求的上限。',
+      geminiQuota: 'Gemini 已达到请求配额上限。',
+      retryAfter: '{summary}请在 {duration}后重试。',
+      hoursMinutes: '{hours}小时{minutes}分',
+      details: '错误详情',
+      longError: 'AI 服务返回错误。请打开任务详情查看具体原因。',
+    },
     batch: {
       resultJoin: '，',
       multiSelect: '多选',

@@ -69,9 +69,10 @@ describe('i18n 文案池长度（zh-CN / zh-TW 各 ≥ 5）', () => {
     expect(phrases?.length ?? 0).toBeGreaterThanOrEqual(5);
   });
 
-  it('zh-CN 文案含「妾身」字样（人格化已生效）', () => {
+  it('简繁中文使用美人鱼助手的名称', () => {
     const phrases = (zhCN as { chat?: { thinkingPhrases?: string[] } }).chat?.thinkingPhrases ?? [];
     const joined = phrases.join('|');
-    expect(joined).toContain('妾身');
+    expect(joined).toContain('咸鱼美人鱼');
+    expect(zhTW.chat.thinkingPhrases.join('|')).toContain('鹹魚美人魚');
   });
 });

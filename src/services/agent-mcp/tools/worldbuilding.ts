@@ -436,7 +436,7 @@ export const agentMcpWorldbuildingTools: AgentMcpToolSpec[] = [
     name: 'search_memories',
     description: withBuiltinGuidance(
       'search_memories',
-      'Search book memories using Tsukuyomi hybrid semantic + keyword retrieval, ranked by relevance with a score per result (or list recent memories when query is omitted). Returns every memory with some match, best first; judge relevance from the score and content.',
+      'Search book memories using Salted Fish Translator hybrid semantic + keyword retrieval, ranked by relevance with a score per result (or list recent memories when query is omitted). Returns every memory with some match, best first; judge relevance from the score and content.',
     ),
     category: 'worldbuilding',
     permission: 'read_only',

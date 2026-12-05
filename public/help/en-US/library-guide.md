@@ -1,6 +1,6 @@
 # 🏠 Library and Home {#library-guide-section-1}
 
-Home (`/`) is Tsukuyomi's workspace overview, with project statistics and shortcuts to common workflows. Data is stored in the browser's **IndexedDB**, with optional GitHub Gist sync.
+Home (`/`) is Salted Fish Translator's workspace overview, with project statistics and shortcuts to common workflows. Data is stored in the browser's **IndexedDB**, with optional GitHub Gist sync.
 
 The initial interface language follows the system. Change and sync it under **Settings → General**. A new book gets the interface language as its target when actually created; existing targets remain independent in each book's translation settings.
 

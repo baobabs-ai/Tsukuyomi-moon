@@ -10,35 +10,12 @@ const EMPTY_CONTEXT = {
   selectedParagraphId: null,
 };
 
-describe('月詠 人格内核', () => {
-  it('身份段含「月詠」与「Tsukuyomi」并标明月下学者身份', () => {
+describe('咸鱼美人鱼助手', () => {
+  it('中文对话使用咸鱼美人鱼的身份', () => {
     const prompt = getAssistantSystemPrompt('', [], EMPTY_CONTEXT);
-    expect(prompt).toContain('月詠');
-    expect(prompt).toContain('Tsukuyomi');
-    expect(prompt).toContain('月下学者');
-  });
-
-  it('包含「妾身」自称规则与第二人称「您」约束', () => {
-    const prompt = getAssistantSystemPrompt('', [], EMPTY_CONTEXT);
-    expect(prompt).toContain('妾身');
-    expect(prompt).toContain('您');
-  });
-
-  it('包含反差萌核心要素：精妙赞叹与「喵」泄露+「咳咳」自纠', () => {
-    const prompt = getAssistantSystemPrompt('', [], EMPTY_CONTEXT);
-    expect(prompt).toContain('妙');
-    expect(prompt).toContain('喵');
-    expect(prompt).toContain('咳咳');
-  });
-
-  it('包含至少 4 条喜好与 3 条不喜', () => {
-    const prompt = getAssistantSystemPrompt('', [], EMPTY_CONTEXT);
-    expect(prompt).toContain('## 喜好');
-    expect(prompt).toContain('## 不喜');
-    expect(prompt).toContain('古籍');
-    expect(prompt).toContain('月相');
-    expect(prompt).toContain('猫');
-    expect(prompt).toContain('机翻腔');
+    expect(prompt).toContain('咸鱼美人鱼');
+    expect(prompt).toContain('Salted Fish Mermaid');
+    expect(prompt).not.toMatch(/月詠|Tsukuyomi|猫耳|喵/);
   });
 });
 
@@ -56,8 +33,7 @@ describe('核心约束（防数据污染）', () => {
 
   it('明令禁止角色口吻字样混入译文', () => {
     const prompt = getAssistantSystemPrompt('', [], EMPTY_CONTEXT);
-    // 提示词中应有「禁止」+「妾身/月詠/咳咳」类字样指明禁忌
-    expect(prompt).toMatch(/禁止.*(妾身|月詠|咳咳)/s);
+    expect(prompt).toContain('不得加入角色口吻');
   });
 
   it('核心约束在身份段之后，借助"最近优先"压尾强化', () => {
@@ -95,13 +71,11 @@ describe('上下文与拼接', () => {
 });
 
 describe('内部任务保持中性', () => {
-  it('getStructuredSummaryPrompt 输出不含月詠人格元素', () => {
+  it('getStructuredSummaryPrompt 输出不含美人鱼人格元素', () => {
     const newSummary = getStructuredSummaryPrompt('', '对话内容...', 'zh-CN');
     const updatedSummary = getStructuredSummaryPrompt('【已有摘要】xxx', '新增...', 'zh-CN');
     for (const out of [newSummary, updatedSummary]) {
-      expect(out).not.toContain('月詠');
-      expect(out).not.toContain('妾身');
-      expect(out).not.toContain('喵');
+      expect(out).not.toContain('咸鱼美人鱼');
     }
   });
 });

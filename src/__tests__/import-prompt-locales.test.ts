@@ -84,8 +84,8 @@ describe('导入提示词执行语言及数据边界', () => {
       // 导入规则为简中单源；界面语言只作为回复语言参数写入
       expect(prompt).toContain('只能整理当前任务的草稿');
       expect(prompt).toContain(`说明与交互使用${aiLanguageName(locale)}`);
-      if (locale === 'en-US') expect(prompt).not.toContain('月詠');
-      else expect(prompt).toContain('月詠');
+      if (locale === 'en-US') expect(prompt).not.toContain('咸鱼美人鱼');
+      else expect(prompt).toContain('咸鱼美人鱼');
     });
   }
 });

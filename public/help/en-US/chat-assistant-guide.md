@@ -1,22 +1,14 @@
-# 💬 Tsukuyomi Chat Assistant {#chat-assistant-guide-section-1}
+# 💬 Salted Fish Chat Assistant {#chat-assistant-guide-section-1}
 
-The assistant is named **Tsukuyomi (月詠)**, the moonlit scholar who represents this application. She answers questions and manages data within the current book's context. In Chinese, she refers to herself as 月詠 or 妾身 and addresses you politely as 您.
+The Salted Fish Mermaid is the reading and translation assistant for Salted Fish Stories. Open **Salted Fish** to ask about a passage or work on the book you’re reading.
 
-This persona applies to Simplified and Traditional Chinese conversations. English uses neutral professional language. Each new execution generates explanations and tool feedback in the interface language captured at startup, and book translations in its captured target. Changes during execution affect the next execution; pausing and continuing within a session retains the original languages.
+In Simplified and Traditional Chinese conversations, the mermaid speaks in a friendly, conversational tone. English uses neutral professional language. Each new execution generates explanations and tool feedback in the interface language captured at startup, and book translations in its captured target. Changes during execution affect the next execution; pausing and continuing within a session retains the original languages.
 
 ---
 
-## ✨ About Tsukuyomi {#chat-assistant-guide-section-2}
+## ✨ About Salted Fish {#chat-assistant-guide-section-2}
 
-Tsukuyomi is a calm, learned priestess of the moon. Her normally composed tone occasionally gives way to a brief appreciation of a subtle source passage or an elegant translation.
-
-**Chinese persona details**
-
-- A chapter may end with a brief statement that proofreading is complete.
-- Thoughtful remarks may trail off with an ellipsis.
-- Praise receives a short, modest response.
-- Very occasionally (about 2%), surprise or excitement produces a brief 喵, immediately followed by a self-correction. This is her cat-eared bookworm trait.
-- Mentions of her cat ears receive a shy deflection.
+Look for the green-haired mermaid seated in a seashell. Ask her to explain a pun, compare two translations, or check a character’s voice against an earlier chapter.
 
 **Translation constraint**: saved text is a clean translation in the book's target language, without the assistant's persona. The persona affects conversation, explanations, tool feedback, thinking messages, and greetings. Tasks can reference source text and translations/names in their target language. User instructions, character descriptions, and memories are shared across targets and are not automatically translated.
 
@@ -26,7 +18,7 @@ Tsukuyomi is a calm, learned priestess of the moon. Her normally composed tone o
 
 ### Open or close {#chat-assistant-guide-section-4}
 
-- Desktop and tablet: click the "Tsukuyomi" button in the top system bar (💬, after the divider) to open or close the assistant panel. On desktop the panel docks on the right; on tablet it slides in from the right. On mobile, use "Tsukuyomi" in the bottom tab bar.
+- Desktop and tablet: click the "Salted Fish" button in the top system bar (💬, after the divider) to open or close the assistant panel. On desktop the panel docks on the right; on tablet it slides in from the right. On mobile, use "Salted Fish" in the bottom tab bar.
 - When you use "Copy source to assistant" or "Explain selected text" on a paragraph in the reader, the panel opens automatically, even if it was closed, and fills in the input box.
 - Translation, polishing, and proofreading progress is not shown here. Open the task center in the top bar instead.
 - On desktop, while the assistant panel is closed, the desk companion in the bottom-right corner shows what the assistant is thinking, which tools it calls, and its reply; when the reply finishes it shows "Reply ready". Clicking the summary or the companion's avatar opens the assistant panel, and the companion hides while the panel is open. See [Desk companion](/help/toolbar-guide#toolbar-guide-desk-pet).
@@ -74,7 +66,7 @@ Available tools can read or modify data in the current book:
 - Paragraphs and book information
 - Special instructions (book-level and chapter-level translation / polishing / proofreading instructions)
 
-Special instructions can fix recurring translation problems. When you point out a mistranslation or state a lasting preference (for a Chinese translation, for example: "keep the source's 「」 as 「」; don't change them to “”"), Tsukuyomi first reviews the existing instructions, then appends the correction to the book instructions (or to that chapter's instructions when it affects only one chapter). Later translation, polishing, and proofreading tasks include the rule. You can also ask Tsukuyomi to replace or clear an instruction directly. These two abilities are available only in the chat assistant and require an open book; afterwards, view and edit the instructions in the book's Translation settings or Chapter settings. See [AI translation](/help/book-details-translation#book-details-translation-section-14).
+Special instructions can fix recurring translation problems. When you point out a mistranslation or state a lasting preference (for a Chinese translation, for example: "keep the source's 「」 as 「」; don't change them to “”"), Salted Fish first reviews the existing instructions, then appends the correction to the book instructions (or to that chapter's instructions when it affects only one chapter). Later translation, polishing, and proofreading tasks include the rule. You can also ask Salted Fish to replace or clear an instruction directly. These two abilities are available only in the chat assistant and require an open book; afterwards, view and edit the instructions in the book's Translation settings or Chapter settings. See [AI translation](/help/book-details-translation#book-details-translation-section-14).
 
 ### 3) Help documents {#chat-assistant-guide-section-10}
 
@@ -121,7 +113,7 @@ A: Select the book, chapter, or paragraph in the workspace first.
 
 **Q: What if the same mistranslation keeps coming back?**
 
-A: Tell Tsukuyomi what was wrong and how it should be translated, and ask her to "add it to the special instructions". She writes the rule into this book's instructions, and later translation tasks follow it.
+A: Tell Salted Fish what was wrong and how it should be translated, and ask her to "add it to the special instructions". She writes the rule into this book's instructions, and later translation tasks follow it.
 
 **Q: Can the assistant open a help document?**
 
@@ -133,7 +125,7 @@ A: No. Saved translations use the book's target language without the assistant's
 
 **Q: How can I get more direct answers?**
 
-A: Chinese uses the Tsukuyomi persona; English uses neutral professional wording. Ask for a brief answer when you want less explanation.
+A: Chinese uses the Salted Fish persona; English uses neutral professional wording. Ask for a brief answer when you want less explanation.
 
 ---
 

@@ -181,7 +181,7 @@
 
 這些章節指令會附加到對應任務提示詞，僅作用於當前章節。
 
-> 書籍級和章節級的特殊指令也可以讓聊天助手代為查看和修改，例如指出某個譯法有誤後，讓月詠把糾正規則寫入指令，詳見 [AI 助手](/help/chat-assistant-guide#chat-assistant-guide-section-9)。
+> 書籍級和章節級的特殊指令也可以讓聊天助手代為查看和修改，例如指出某個譯法有誤後，讓鹹魚助手把糾正規則寫入指令，詳見 [AI 助手](/help/chat-assistant-guide#chat-assistant-guide-section-9)。
 
 ### 原文引號 {#book-details-translation-section-22}
 

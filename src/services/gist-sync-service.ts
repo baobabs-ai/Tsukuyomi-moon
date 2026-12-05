@@ -1118,7 +1118,7 @@ export class GistSyncService {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const response: any = await this.octokit.rest.gists.update({
           gist_id: gistId,
-          description: 'Tsukuyomi - Moonlit Translator - Settings and Novels',
+          description: 'Salted Fish Translator - Settings and Novels',
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           files: batchFiles as any,
         });
@@ -1376,7 +1376,7 @@ export class GistSyncService {
     if (createEntries.length <= CREATE_BATCH_SIZE) {
       this.reportTransferProgress(onProgress, 0, 1, this.text('creating'));
       const response = await this.octokit.rest.gists.create({
-        description: 'Tsukuyomi - Moonlit Translator - Settings and Novels',
+        description: 'Salted Fish Translator - Settings and Novels',
         public: false,
         files: filesForCreate,
       });
@@ -1395,7 +1395,7 @@ export class GistSyncService {
     // 第一批：创建 Gist
     const firstBatchFiles = Object.fromEntries(createEntries.slice(0, CREATE_BATCH_SIZE));
     const response = await this.octokit.rest.gists.create({
-      description: 'Tsukuyomi - Moonlit Translator - Settings and Novels',
+      description: 'Salted Fish Translator - Settings and Novels',
       public: false,
       files: firstBatchFiles,
     });

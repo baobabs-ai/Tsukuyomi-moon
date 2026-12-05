@@ -5,6 +5,8 @@
  * popover、固定悬浮面板与手机全屏详情共用；显示对象来自 center.detail。
  */
 import { computed } from 'vue';
+import { presentTaskError } from 'src/services/chapter-task/task-error-presentation';
+import type { AppLocale } from 'src/models/locale';
 import { useI18n } from 'vue-i18n';
 import type { AIProcessingTask } from 'src/stores/ai-processing';
 import type { TaskQueueItemStatus } from 'src/models/task-queue';
@@ -15,7 +17,7 @@ import TaskCenterTaskDetail from './TaskCenterTaskDetail.vue';
 defineProps<{ mode: 'popover' | 'pinned' | 'sheet' }>();
 const emit = defineEmits<{ back: [] }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const center = injectTaskCenter();
 
 const row = computed(() => (center.detail.value?.kind === 'row' ? center.detail.value.row : null));
@@ -44,7 +46,10 @@ const heading = computed(() => {
   const task = other.value;
   if (!task) return null;
   return {
-    title: task.chapterTitle?.trim() || task.message?.trim() || t(`appUi.taskTypes.${task.type}`),
+    title:
+      task.chapterTitle?.trim() ||
+      (task.status !== 'error' && task.message?.trim()) ||
+      t(`appUi.taskTypes.${task.type}`),
     subtitle: '',
     kind: t(`appUi.taskTypes.${task.type}`),
     status: otherStatus(task),
@@ -63,9 +68,15 @@ const meta = computed(() => {
   return parts.join(' · ');
 });
 
-const errorText = computed(() =>
-  row.value?.item.status === 'failed' ? (row.value.item.error?.message ?? '') : '',
-);
+const failure = computed(() => {
+  if (row.value?.item.status === 'failed' && row.value.item.error) {
+    return presentTaskError(row.value.item.error, locale.value as AppLocale);
+  }
+  if (other.value?.status === 'error') {
+    return presentTaskError(other.value.message ?? '', locale.value as AppLocale);
+  }
+  return null;
+});
 
 const hint = computed(() => {
   switch (row.value?.detail) {
@@ -175,8 +186,15 @@ const actions = computed<DetailAction[]>(() => {
     <div v-if="rowPercent !== null" class="tc-dv-bar" aria-hidden="true">
       <span :style="{ width: `${rowPercent}%` }" />
     </div>
-    <div v-if="errorText" class="tc-dv-error">
-      <i class="pi pi-exclamation-triangle" aria-hidden="true" />{{ errorText }}
+    <div v-if="failure" class="tc-dv-error">
+      <i class="pi pi-exclamation-triangle" aria-hidden="true" />
+      <div>
+        {{ failure.summary }}
+        <details v-if="failure.detail" :key="row?.id ?? other?.id">
+          <summary>{{ t('taskQueueUi.errors.details') }}</summary>
+          <p>{{ failure.detail }}</p>
+        </details>
+      </div>
     </div>
 
     <div v-if="actions.length > 0" class="tc-dv-actions">
@@ -318,6 +336,20 @@ const actions = computed<DetailAction[]>(() => {
   background: rgba(240, 163, 163, 0.08);
   border: 1px solid rgba(240, 163, 163, 0.2);
   color: #f0b8b8;
+}
+
+.tc-dv-error details {
+  margin-top: 4px;
+}
+
+.tc-dv-error summary {
+  cursor: pointer;
+}
+
+.tc-dv-error p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .tc-dv-hint {

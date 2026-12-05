@@ -193,7 +193,7 @@
     "file": "toolbar-guide.md",
     "path": "help/en-US",
     "category": "User guides",
-    "description": "Desktop system bar and left icon rail; compact tablet and mobile bars; task center (including background embeddings), sync, Tsukuyomi assistant, and message history",
+    "description": "Desktop system bar and left icon rail; compact tablet and mobile bars; task center (including background embeddings), sync, Salted Fish assistant, and message history",
     "categoryId": "guides",
     "sectionAliases": {
       "系统栏与导航": "toolbar-guide-section-1",

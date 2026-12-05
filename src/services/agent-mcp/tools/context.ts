@@ -51,7 +51,7 @@ export const agentMcpContextTools: AgentMcpToolSpec[] = [
   {
     name: 'get_app_context',
     description:
-      'Get what the user is currently looking at in Tsukuyomi: which page they are on, the open book and chapter (with progress), the selected paragraph with its text and translation, any text they highlighted on the page, plus UI locale, runtime environment and capability flags. Call this first when the user says "this paragraph", "this chapter", "here" or "the current book".',
+      'Get what the user is currently looking at in Salted Fish Translator: which page they are on, the open book and chapter (with progress), the selected paragraph with its text and translation, any text they highlighted on the page, plus UI locale, runtime environment and capability flags. Call this first when the user says "this paragraph", "this chapter", "here" or "the current book".',
     category: 'context',
     permission: 'read_only',
     readOnlyHint: true,
@@ -103,7 +103,7 @@ export const agentMcpContextTools: AgentMcpToolSpec[] = [
   {
     name: 'navigate_to',
     description:
-      'Navigate the Tsukuyomi UI to home, books library, a specific book, chapter, or paragraph so the user can follow agent progress live.',
+      'Navigate the Salted Fish Translator UI to home, books library, a specific book, chapter, or paragraph so the user can follow agent progress live.',
     category: 'context',
     permission: 'translate_and_edit',
     readOnlyHint: false,
@@ -186,7 +186,7 @@ export const agentMcpContextTools: AgentMcpToolSpec[] = [
   {
     name: 'get_quick_start_guide',
     description:
-      'Return the quick start guide for the running Tsukuyomi version, together with app_version. Call it when app_version from get_app_context differs from the version written at the top of your saved guide (AGENTS.md), then replace the saved copy with the returned guide as is. It is the guide the user copies from the app without the first-time setup section, so keep the MCP configuration you already have.',
+      'Return the quick start guide for the running Salted Fish Translator version, together with app_version. Call it when app_version from get_app_context differs from the version written at the top of your saved guide (AGENTS.md), then replace the saved copy with the returned guide as is. It is the guide the user copies from the app without the first-time setup section, so keep the MCP configuration you already have.',
     category: 'context',
     permission: 'read_only',
     readOnlyHint: true,
@@ -209,7 +209,7 @@ export const agentMcpContextTools: AgentMcpToolSpec[] = [
   {
     name: 'get_workflow_guide',
     description:
-      'Retrieve the steps of a Tsukuyomi agent workflow. The saved quick start guide spells out only the everyday workflows and lists the rarely used ones (polish-chapter, import-book, rename-everywhere) by name: read those here when the task comes up. translate-chapter, polish-chapter and import-and-translate are task templates that also carry the translation rules and take the optional arguments below; the other names return the steps and general rules.',
+      'Retrieve the steps of a Salted Fish Translator agent workflow. The saved quick start guide spells out only the everyday workflows and lists the rarely used ones (polish-chapter, import-book, rename-everywhere) by name: read those here when the task comes up. translate-chapter, polish-chapter and import-and-translate are task templates that also carry the translation rules and take the optional arguments below; the other names return the steps and general rules.',
     category: 'context',
     permission: 'read_only',
     readOnlyHint: true,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import AssistantAvatar from 'src/components/layout/AssistantAvatar.vue';
+import { getAssetUrl } from 'src/utils/assets';
 import DesktopUpdateSection from './DesktopUpdateSection.vue';
 import SettingsPanel from './form/SettingsPanel.vue';
 import SettingsSection from './form/SettingsSection.vue';
@@ -23,7 +23,13 @@ const upstreamUrl = 'https://github.com/rozx/Tsukuyomi';
   <SettingsPanel>
     <SettingsSection>
       <div class="about-section">
-        <AssistantAvatar :size="128" glowing class="about-avatar" />
+        <img
+          :src="getAssetUrl('images/salted-mermaid.jpg')"
+          :alt="t('libraryUi.mermaidAlt')"
+          width="800"
+          height="1024"
+          class="about-avatar"
+        />
         <h2 class="about-title">Salted Fish Translator</h2>
         <p class="about-tagline">{{ t('settingsUi.about.tagline') }}</p>
         <p class="about-version">v{{ version }}</p>
@@ -99,6 +105,9 @@ const upstreamUrl = 'https://github.com/rozx/Tsukuyomi';
 }
 
 .about-avatar {
+  width: min(12rem, 100%);
+  height: auto;
+  border-radius: 0.75rem;
   margin-bottom: 0.4rem;
 }
 
