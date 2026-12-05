@@ -660,6 +660,7 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
             model: 'google/gemini-2.5-flash',
             stream: true,
             temperature: 0.4,
+            reasoning_effort: 'low',
             max_tokens: 999_999,
             max_completion_tokens: 500_000,
             // Malicious OpenRouter routing/plugin/multiplier bypass attempts
@@ -679,12 +680,13 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       );
       expect(res.status).toBe(200);
 
-      // Verify forwarded payload stripped all bypass/amplification fields & clamped token caps to 32_768
+      // Verify forwarded payload preserved validated reasoning_effort, stripped bypass fields, & clamped token caps
       const sentBody = JSON.parse(
         (fetchSpy.mock.calls[0]![1] as RequestInit).body as string,
       ) as Record<string, unknown>;
       expect(sentBody.model).toBe('google/gemini-2.5-flash');
       expect(sentBody.temperature).toBe(0.4);
+      expect(sentBody.reasoning_effort).toBe('low');
       expect(sentBody.max_tokens).toBe(32_768);
       expect(sentBody.max_completion_tokens).toBe(32_768);
       for (const forbidden of [
@@ -713,6 +715,38 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       expect(bal.activeHoldsMicro).toBe(0);
       // 0.002 USD * 1.35 * 1_000_000 = 2_700 microcredits charged immediately
       expect(bal.starterBalanceMicro).toBe(100_000 - 2_700);
+
+      // Arbitrary invalid reasoning_effort values MUST be stripped rather than forwarded
+      fetchSpy.mockClear();
+      fetchSpy.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'gen-bad-effort',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'ok' } }],
+            usage: { prompt_tokens: 10, completion_tokens: 2, cost: 0.001 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const res2 = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'google/gemini-2.5-flash',
+            stream: false,
+            reasoning_effort: 'extreme',
+            messages: [{ role: 'user', content: 'Test invalid effort' }],
+          },
+        }),
+        env,
+        ctx,
+      );
+      expect(res2.status).toBe(200);
+      const sentBody2 = JSON.parse(
+        (fetchSpy.mock.calls[0]![1] as RequestInit).body as string,
+      ) as Record<string, unknown>;
+      expect(sentBody2.reasoning_effort).toBeUndefined();
     });
   });
 

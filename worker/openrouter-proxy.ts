@@ -399,6 +399,8 @@ const ALLOWED_CHAT_FORWARD_KEYS = [
   'parallel_tool_calls',
 ] as const;
 
+const ALLOWED_REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high']);
+
 function clampOutputTokenLimit(raw: unknown): number | undefined {
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return undefined;
   return Math.max(1, Math.min(Math.floor(raw), MAX_ESTIMATED_OUTPUT_TOKENS));
@@ -417,6 +419,13 @@ function buildSanitizedOpenRouterBody(
     if (body[key] !== undefined) {
       forwardBody[key] = body[key];
     }
+  }
+  const reasoningEffort = body.reasoning_effort;
+  if (
+    reasoningEffort === null ||
+    (typeof reasoningEffort === 'string' && ALLOWED_REASONING_EFFORTS.has(reasoningEffort))
+  ) {
+    forwardBody.reasoning_effort = reasoningEffort;
   }
   const maxTokens = clampOutputTokenLimit(body.max_tokens);
   if (maxTokens !== undefined) forwardBody.max_tokens = maxTokens;
