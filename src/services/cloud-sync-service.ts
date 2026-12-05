@@ -1,17 +1,18 @@
 import type { AppLocale } from 'src/models/locale';
 import type { Novel } from 'src/models/novel';
 import type { SyncConfig } from 'src/models/sync';
-import {
-  MANIFEST_SCHEMA_VERSION,
-  type GistManifest,
-} from 'src/models/manifest';
+import { MANIFEST_SCHEMA_VERSION, type GistManifest } from 'src/models/manifest';
 import type { MessageKey } from 'src/i18n/types';
 import { translateText } from 'src/i18n/translate';
 import { LocalizedError } from 'src/utils/localized-error';
 import { canonicalStringify } from 'src/utils/canonical-json';
 import { hashJson } from 'src/utils/content-hash';
 import { mapConcurrent } from 'src/utils/map-concurrent';
-import { restoreLocalModelCredentials, stripCloudCredentials } from 'src/utils/sync-strip';
+import {
+  hasCloudStrippableContent,
+  restoreLocalModelCredentials,
+  stripCloudCredentials,
+} from 'src/utils/sync-strip';
 import type { AIModel } from 'src/services/ai/types/ai-model';
 import {
   effectiveSchemaVersion,
@@ -111,9 +112,10 @@ async function assertCloudResponseOk(response: Response): Promise<void> {
   }
 }
 
-async function fetchCloudManifest(lastETag?: string): Promise<
-  | { notModified: true; etag: string }
-  | { notModified: false; data: ManifestApiResponse }
+async function fetchCloudManifest(
+  lastETag?: string,
+): Promise<
+  { notModified: true; etag: string } | { notModified: false; data: ManifestApiResponse }
 > {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (lastETag) headers['If-None-Match'] = lastETag;
@@ -426,18 +428,21 @@ export class CloudSyncService {
     options: { preparedManifest?: GistManifest; overwrite?: boolean } = {},
   ): Promise<IncrementalUploadResult> {
     const locale = this.getLocale();
-    // Defence in depth: whatever the caller passes, credentials never leave the device.
+    // Defence in depth: whatever the caller passes, credentials and >64 KiB inline base64 covers
+    // never leave the device — and manifest hashes must ALWAYS be computed on the stripped payload.
+    const needsRehash = hasCloudStrippableContent(rawPayload);
     const payload = stripCloudCredentials(rawPayload);
     onProgress?.({ current: 0, total: 100, message: progressText(locale, 'computingManifest') });
 
-    const localManifest = options.preparedManifest
-      ? {
-          ...options.preparedManifest,
-          entries: Object.fromEntries(
-            Object.entries(options.preparedManifest.entries).map(([k, v]) => [k, { ...v }]),
-          ),
-        }
-      : await buildLocalManifest(payload);
+    const localManifest =
+      options.preparedManifest && !needsRehash
+        ? {
+            ...options.preparedManifest,
+            entries: Object.fromEntries(
+              Object.entries(options.preparedManifest.entries).map(([k, v]) => [k, { ...v }]),
+            ),
+          }
+        : await buildLocalManifest(payload);
 
     const diff = diffManifests(
       localManifest,
@@ -448,6 +453,14 @@ export class CloudSyncService {
       : [...diff.changed, ...diff.added];
 
     const serialized = await serializeChangedEntries(toUpload, payload, onProgress, locale);
+    // Guarantee every uploaded blob's hash matches its committed manifest entry even if a caller
+    // passed a stale preparedManifest for an already-stripped payload.
+    const bookEntries = new Map(payload.novels.flatMap((book) => [...splitBookForSync(book)]));
+    for (const key of toUpload) {
+      const rawValue = bookEntries.get(key) ?? getAggregateOrMemoryPayload(key, payload);
+      if (rawValue === null || !localManifest.entries[key]) continue;
+      localManifest.entries[key].hash = await hashJson(rawValue);
+    }
 
     const encoder = new TextEncoder();
     const totalInlineBytes = Object.values(serialized).reduce(

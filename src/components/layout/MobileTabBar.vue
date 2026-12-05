@@ -5,19 +5,26 @@ const { t: i18nT } = useI18n();
 
 import { useMainNavActive, type MainNavTab } from 'src/composables/useMainNavActive';
 import { useMainNavDispatch } from 'src/composables/layout/useMainNavDispatch';
+import { useAuthStore } from 'src/stores/auth';
+import { isElectron } from 'src/utils/platform';
 
 type Tab = { id: MainNavTab; icon: string; label: string };
 
-// 内容 → AI 工具 → 应用设置：
-//   首页 · 书库   ← 内容入口
-//   AI 助手 · AI 模型  ← 核心 AI 功能（把 AI 集群放在中间方便拇指触达）
-//   设置         ← 配置入口（帮助已移至顶栏）
+const authStore = useAuthStore();
+
+// 内容 → AI 工具 → 账单 / 应用设置（管理员额外显示管理后台）：
 const tabs = computed<Tab[]>(() => [
   { id: 'home', icon: 'pi-home', label: i18nT('libraryUi.home') },
   { id: 'library', icon: 'pi-book', label: i18nT('libraryUi.library') },
   { id: 'chat', icon: 'pi-sparkles', label: i18nT('libraryUi.assistant') },
   { id: 'ai', icon: 'pi-microchip-ai', label: i18nT('libraryUi.aiModels') },
+  ...(!isElectron()
+    ? [{ id: 'billing' as const, icon: 'pi-wallet', label: i18nT('authUi.billing.navLabel') }]
+    : []),
   { id: 'settings', icon: 'pi-cog', label: i18nT('libraryUi.settings') },
+  ...(authStore.user?.isAdmin === true
+    ? [{ id: 'admin' as const, icon: 'pi-shield', label: i18nT('authUi.admin.navLabel') }]
+    : []),
 ]);
 
 const activeTab = useMainNavActive();

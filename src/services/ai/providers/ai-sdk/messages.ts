@@ -10,7 +10,11 @@ import { ANTHROPIC_CONTINUE_PROMPT } from 'src/services/ai/providers/ai-sdk/anth
 
 export function normalizeBaseUrl(baseUrl?: string, fallback = 'https://api.openai.com/v1'): string {
   const value = baseUrl?.trim() || fallback;
-  if (value.startsWith('/api/ai/')) {
+  if (
+    value.startsWith('/api/ai/') ||
+    value === '/api/managed-ai' ||
+    value.startsWith('/api/managed-ai/')
+  ) {
     const origin = typeof window === 'undefined' ? 'http://localhost:9000' : window.location.origin;
     return `${origin}${value}`.replace(/\/+$/, '');
   }

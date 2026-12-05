@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleWorkerRequest } from '../index';
 import { AUTH_RATE_WINDOW_MS } from '../auth';
 import { runScheduledMaintenance } from '../maintenance';
-import { PENDING_BLOB_TTL_MS } from '../sync';
+import { PENDING_BLOB_TTL_MS, sweepExpiredPendingBlobs } from '../sync';
 import type { D1PreparedStatement, R2Bucket, WorkerEnv } from '../types';
 import {
   apiRequest,
@@ -16,6 +16,7 @@ import {
 } from './harness';
 
 const SAMPLE_HASH_D = 'd'.repeat(64);
+const SAMPLE_HASH_E = 'e'.repeat(64);
 
 /**
  * Regression tests for the security / data-integrity audit findings on PR #1:
@@ -539,6 +540,372 @@ describe('Worker audit hardening', () => {
       );
       expect(res.status).toBe(500);
       expect(((await res.json()) as { code: string }).code).toBe('INTERNAL_ERROR');
+    });
+  });
+
+  describe('PR 2.0 backend hardening', () => {
+    it('allows updating an existing committed entry near quota without false 413 (staged and inline)', async () => {
+      const cookie = await register('near-quota@example.com');
+      env.MAX_USER_STORAGE_BYTES = '1000';
+
+      // Commit novel:a at 700 bytes (within 1000-byte quota)
+      const c1 = await commit(cookie, {
+        manifest: manifestOf({ 'novel:a': SAMPLE_HASH_A }),
+        entries: { 'novel:a': 'a'.repeat(700) },
+        expectedEtag: '',
+      });
+      expect(c1.status).toBe(200);
+
+      // Staging an update to novel:a (750 bytes) replaces the 700-byte entry -> net 750 <= 1000 -> MUST succeed
+      const staged = await stage(cookie, 'novel:a', SAMPLE_HASH_B, 'b'.repeat(750));
+      expect(staged.status).toBe(200);
+
+      const c2 = await commit(cookie, {
+        manifest: manifestOf({ 'novel:a': SAMPLE_HASH_B }),
+        expectedEtag: await readEtag(cookie),
+      });
+      expect(c2.status).toBe(200);
+      expect(((await c2.json()) as { totalBytes: number }).totalBytes).toBe(750);
+
+      // Inline commit replacing novel:a (750 -> 800 bytes) -> net 800 <= 1000 -> MUST succeed
+      const c3 = await commit(cookie, {
+        manifest: manifestOf({ 'novel:a': SAMPLE_HASH_C }),
+        entries: { 'novel:a': 'c'.repeat(800) },
+        expectedEtag: await readEtag(cookie),
+      });
+      expect(c3.status).toBe(200);
+      expect(((await c3.json()) as { totalBytes: number }).totalBytes).toBe(800);
+
+      // Staging a brand-new entry novel:b (300 bytes) would push net usage to 1100 > 1000 -> 413
+      const overflowNew = await stage(cookie, 'novel:b', SAMPLE_HASH_D, 'd'.repeat(300));
+      expect(overflowNew.status).toBe(413);
+
+      // Staging an update to novel:a that exceeds the quota itself (1100 > 1000) -> 413
+      const overflowSame = await stage(cookie, 'novel:a', SAMPLE_HASH_E, 'e'.repeat(1100));
+      expect(overflowSame.status).toBe(413);
+    });
+
+    it('allows over-quota users to shrink existing entries via staged PUT while blocking growth, new entries, and stacking', async () => {
+      const cookie = await register('over-quota-stage@example.com');
+      const c1 = await commit(cookie, {
+        manifest: manifestOf({ 'novel:big': SAMPLE_HASH_A, 'novel:other': SAMPLE_HASH_B }),
+        entries: { 'novel:big': 'a'.repeat(2000), 'novel:other': 'b'.repeat(2000) },
+        expectedEtag: '',
+      });
+      expect(c1.status).toBe(200);
+
+      // Drop quota far below current 4000 committed bytes
+      env.MAX_USER_STORAGE_BYTES = '500';
+
+      // 1) Adding a brand-new entry while over quota -> 413
+      expect((await stage(cookie, 'novel:new', SAMPLE_HASH_C, 'x'.repeat(50))).status).toBe(413);
+
+      // 2) Staging same-size or larger replacement for novel:big while over quota -> 413
+      expect((await stage(cookie, 'novel:big', SAMPLE_HASH_C, 'c'.repeat(2000))).status).toBe(413);
+      expect((await stage(cookie, 'novel:big', SAMPLE_HASH_C, 'c'.repeat(2100))).status).toBe(413);
+
+      // 3) Staging strictly smaller replacement for novel:big (1200 < 2000, even though net 3200 > 500) -> 200!
+      expect((await stage(cookie, 'novel:big', SAMPLE_HASH_C, 'c'.repeat(1200))).status).toBe(200);
+
+      // 4) Re-uploading the exact same staged blob is idempotent -> 200
+      expect((await stage(cookie, 'novel:big', SAMPLE_HASH_C, 'c'.repeat(1200))).status).toBe(200);
+
+      // 5) Stacking another 1200-byte staged version of novel:big without committing (1200+1200 >= 2000) -> 413
+      expect((await stage(cookie, 'novel:big', SAMPLE_HASH_D, 'd'.repeat(1200))).status).toBe(413);
+
+      // 6) Staging strictly smaller replacement for novel:other (1000 < 2000) -> 200!
+      expect((await stage(cookie, 'novel:other', SAMPLE_HASH_E, 'e'.repeat(1000))).status).toBe(
+        200,
+      );
+
+      // 7) Committing both shrunk staged blobs succeeds and sweeps the old 2000-byte blobs
+      const c2 = await commit(cookie, {
+        manifest: manifestOf({ 'novel:big': SAMPLE_HASH_C, 'novel:other': SAMPLE_HASH_E }),
+        expectedEtag: await readEtag(cookie),
+      });
+      expect(c2.status).toBe(200);
+      expect(((await c2.json()) as { totalBytes: number }).totalBytes).toBe(2200);
+      expect(r2.store.size).toBe(2);
+      expect(pendingRowCount()).toBe(0);
+    });
+
+    it('force: true commit leaves no orphaned sync_entries or R2 blobs when racing with a concurrent commit', async () => {
+      const cookie = await register('force-race@example.com');
+      const init = await commit(cookie, {
+        manifest: manifestOf({ settings: SAMPLE_HASH_A }),
+        entries: { settings: '{"v":1}' },
+        expectedEtag: '',
+      });
+      expect(init.status).toBe(200);
+
+      // Inject a concurrent commit (adding novel:concurrent & modifying settings) right before
+      // Device A's force: true transaction executes (after Device A read existingEntriesResult).
+      const realBatch = env.DB.batch.bind(env.DB);
+      let injected = false;
+      env.DB.batch = async (statements: D1PreparedStatement[]) => {
+        if (!injected) {
+          injected = true;
+          const concurrent = await commit(cookie, {
+            manifest: manifestOf({
+              settings: SAMPLE_HASH_B,
+              'novel:concurrent': SAMPLE_HASH_C,
+            }),
+            entries: {
+              settings: '{"v":"concurrent"}',
+              'novel:concurrent': '{"title":"Orphan Candidate"}',
+            },
+            expectedEtag: await readEtag(cookie),
+          });
+          expect(concurrent.status).toBe(200);
+        }
+        return realBatch(statements);
+      };
+
+      const forced = await commit(cookie, {
+        manifest: manifestOf({ settings: SAMPLE_HASH_D }),
+        entries: { settings: '{"v":"forced"}' },
+        force: true,
+      });
+      env.DB.batch = realBatch;
+      expect(forced.status).toBe(200);
+
+      // sync_entries must match the forced manifest with ZERO orphaned keys
+      const entryRows = sqlite
+        .prepare('SELECT entry_key, content_hash FROM sync_entries ORDER BY entry_key')
+        .all() as Array<{ entry_key: string; content_hash: string }>;
+      expect(entryRows).toEqual([{ entry_key: 'settings', content_hash: SAMPLE_HASH_D }]);
+
+      // Concurrent blobs SAMPLE_HASH_B and SAMPLE_HASH_C must be retired and swept from R2
+      expect([...r2.store.keys()]).toEqual([
+        expect.stringContaining(`${SAMPLE_HASH_D}.json`) as unknown as string,
+      ]);
+      expect(pendingRowCount()).toBe(0);
+      expect(await readEntry(cookie, 'settings')).toBe('{"v":"forced"}');
+    });
+
+    it('sweepExpiredPendingBlobs does not delete a blob concurrently re-reserved before R2.delete', async () => {
+      const cookie = await register('sweep-toctou@example.com');
+      expect((await stage(cookie, 'novel:a', SAMPLE_HASH_A, '{"v":1}')).status).toBe(200);
+      expect(r2.store.size).toBe(1);
+
+      const expiredNow = Date.now() + PENDING_BLOB_TTL_MS + 1000;
+      const realPrepare = env.DB.prepare.bind(env.DB);
+      let simulatedRereserve = false;
+      env.DB.prepare = (query: string) => {
+        const stmt = realPrepare(query);
+        // Simulate another request re-reserving the same content-addressed blob right after
+        // sweep reads/claims pending rows and before LIBRARY_BUCKET.delete() is invoked.
+        if (
+          !simulatedRereserve &&
+          query.includes('sync_pending_blobs') &&
+          (query.includes('SELECT p.r2_key') || query.includes('RETURNING'))
+        ) {
+          return {
+            ...stmt,
+            bind(...values: unknown[]) {
+              const bound = stmt.bind(...values);
+              return {
+                ...bound,
+                async all<T = Record<string, unknown>>() {
+                  const res = await bound.all<T>();
+                  if (!simulatedRereserve) {
+                    simulatedRereserve = true;
+                    env.DB.prepare = realPrepare;
+                    // Another isolate re-reserves the exact same content-addressed key with fresh TTL
+                    const reStaged = await stage(cookie, 'novel:a', SAMPLE_HASH_A, '{"v":1}');
+                    expect(reStaged.status).toBe(200);
+                  }
+                  return res;
+                },
+              };
+            },
+          };
+        }
+        return stmt;
+      };
+
+      await sweepExpiredPendingBlobs(env, expiredNow);
+      env.DB.prepare = realPrepare;
+
+      // The re-reserved blob MUST still exist in R2 and be committable!
+      expect(r2.store.size).toBe(1);
+      const committed = await commit(cookie, {
+        manifest: manifestOf({ 'novel:a': SAMPLE_HASH_A }),
+        expectedEtag: '',
+      });
+      expect(committed.status).toBe(200);
+      expect(await readEntry(cookie, 'novel:a')).toBe('{"v":1}');
+    });
+
+    it('rate-limits scraper proxy routes per IP with sliding window and Retry-After header', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+        Promise.resolve(
+          new Response('<html><body>ok</body></html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          }),
+        ),
+      );
+
+      // Aligned to a 60s window boundary
+      let now = 1_700_000_040_000;
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+      const ipA = '198.51.100.10';
+      const ipB = '198.51.100.11';
+
+      // First 60 requests from ipA succeed (covering both standard scraper & ixdzs8 clist routes)
+      for (let i = 0; i < 59; i++) {
+        const res = await handleWorkerRequest(
+          apiRequest('/api/ncode/n1234ab/', { headers: { 'cf-connecting-ip': ipA } }),
+          env,
+        );
+        expect(res.status).toBe(200);
+      }
+      const sixtieth = await handleWorkerRequest(
+        apiRequest('/api/ixdzs8/novel/clist?bid=45121', { headers: { 'cf-connecting-ip': ipA } }),
+        env,
+      );
+      expect(sixtieth.status).toBe(200);
+
+      // 61st request from ipA is rejected with 429 RATE_LIMITED + Retry-After header
+      const throttled = await handleWorkerRequest(
+        apiRequest('/api/ncode/n1234ab/', { headers: { 'cf-connecting-ip': ipA } }),
+        env,
+      );
+      expect(throttled.status).toBe(429);
+      expect(((await throttled.json()) as { code: string }).code).toBe('RATE_LIMITED');
+      const retryAfter = Number(throttled.headers.get('retry-after'));
+      expect(Number.isInteger(retryAfter)).toBe(true);
+      expect(retryAfter).toBeGreaterThanOrEqual(1);
+
+      // Distinct IP ipB is unaffected
+      const otherIp = await handleWorkerRequest(
+        apiRequest('/api/ncode/n1234ab/', { headers: { 'cf-connecting-ip': ipB } }),
+        env,
+      );
+      expect(otherIp.status).toBe(200);
+
+      // Sliding window: right at the start of the next 60s slot (prevWeight = 1.0), ipA is still throttled
+      now += 60_000;
+      const atBoundary = await handleWorkerRequest(
+        apiRequest('/api/ncode/n1234ab/', { headers: { 'cf-connecting-ip': ipA } }),
+        env,
+      );
+      expect(atBoundary.status).toBe(429);
+
+      // 2 seconds into the next slot (prevWeight = 58/60), 2 requests fit and the 3rd is throttled
+      now += 2_000;
+      expect(
+        (
+          await handleWorkerRequest(
+            apiRequest('/api/ncode/n1234ab/', { headers: { 'cf-connecting-ip': ipA } }),
+            env,
+          )
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await handleWorkerRequest(
+            apiRequest('/api/ncode/n1234ab/', { headers: { 'cf-connecting-ip': ipA } }),
+            env,
+          )
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await handleWorkerRequest(
+            apiRequest('/api/ncode/n1234ab/', { headers: { 'cf-connecting-ip': ipA } }),
+            env,
+          )
+        ).status,
+      ).toBe(429);
+
+      // After another full window passes, ipA is fully reset
+      now += 120_000;
+      const recovered = await handleWorkerRequest(
+        apiRequest('/api/ncode/n1234ab/', { headers: { 'cf-connecting-ip': ipA } }),
+        env,
+      );
+      expect(recovered.status).toBe(200);
+    });
+
+    it('enforces UTF-8 byte limits and cancels oversized streams early without buffering full payload', async () => {
+      const cookie = await register('byte-cap@example.com');
+
+      // 1) Multi-byte UTF-8 body whose UTF-16 .length (~6070) < 16384 but UTF-8 bytes (~18070) > 16384
+      const multiByteJson = JSON.stringify({
+        email: 'utf8@example.com',
+        password: 'StrongPassword123!',
+        displayName: '漢'.repeat(6000),
+      });
+      expect(multiByteJson.length).toBeLessThan(16 * 1024);
+      expect(new TextEncoder().encode(multiByteJson).byteLength).toBeGreaterThan(16 * 1024);
+
+      const utf8AuthRes = await handleWorkerRequest(
+        apiRequest('/api/auth/register', { method: 'POST', rawBody: multiByteJson }),
+        env,
+      );
+      expect(utf8AuthRes.status).toBe(413);
+      expect(((await utf8AuthRes.json()) as { code: string }).code).toBe('PAYLOAD_TOO_LARGE');
+
+      // 2) Streaming body with spoofed small content-length on parseJsonBody cancels early
+      let authChunksRead = 0;
+      const authStream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          authChunksRead++;
+          if (authChunksRead > 50) {
+            controller.close();
+            return;
+          }
+          controller.enqueue(new Uint8Array(4096).fill(65));
+        },
+      });
+      const streamedAuthReq = new Request('https://app.saltedfishstories.com/api/auth/register', {
+        method: 'POST',
+        headers: {
+          origin: 'https://app.saltedfishstories.com',
+          'content-type': 'application/json',
+          'content-length': '10',
+        },
+        body: authStream,
+        // @ts-expect-error Node fetch requires duplex for ReadableStream request bodies
+        duplex: 'half',
+      });
+      const streamedAuthRes = await handleWorkerRequest(streamedAuthReq, env);
+      expect(streamedAuthRes.status).toBe(413);
+      expect(authChunksRead).toBeLessThan(10);
+
+      // 3) Streaming body on PUT /api/sync/entries/:key cancels early when exceeding 8 MiB
+      let syncChunksRead = 0;
+      const oneMiB = new Uint8Array(1024 * 1024).fill(97);
+      const syncStream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          syncChunksRead++;
+          if (syncChunksRead > 20) {
+            controller.close();
+            return;
+          }
+          controller.enqueue(oneMiB);
+        },
+      });
+      const streamedSyncReq = new Request(
+        `https://app.saltedfishstories.com/api/sync/entries/${encodeURIComponent('novel:stream')}?hash=${SAMPLE_HASH_A}`,
+        {
+          method: 'PUT',
+          headers: {
+            origin: 'https://app.saltedfishstories.com',
+            cookie,
+          },
+          body: syncStream,
+          // @ts-expect-error Node fetch requires duplex for ReadableStream request bodies
+          duplex: 'half',
+        },
+      );
+      const streamedSyncRes = await handleWorkerRequest(streamedSyncReq, env);
+      expect(streamedSyncRes.status).toBe(413);
+      expect(((await streamedSyncRes.json()) as { code: string }).code).toBe('ENTRY_TOO_LARGE');
+      expect(syncChunksRead).toBeLessThan(12);
     });
   });
 });

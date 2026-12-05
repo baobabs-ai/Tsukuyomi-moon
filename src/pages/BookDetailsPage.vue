@@ -32,6 +32,8 @@ import MemoryDetailDialog from 'src/components/novel/MemoryDetailDialog.vue';
 import KeyboardShortcutsPopover from 'src/components/novel/KeyboardShortcutsPopover.vue';
 import ChapterSettingsPopover from 'src/components/novel/ChapterSettingsPopover.vue';
 import BatchChapterTaskDialog from 'src/components/dialogs/BatchChapterTaskDialog.vue';
+import PublishNovelDialog from 'src/components/admin/PublishNovelDialog.vue';
+import { useAuthStore } from 'src/stores/auth';
 import { useRoute } from 'vue-router';
 import { useDeviceVariant } from 'src/composables/useDeviceVariant';
 import { provideBookDetailsPage } from 'src/composables/book-details/useBookDetailsPage';
@@ -42,6 +44,8 @@ import BookDetailsTablet from './book-details/BookDetailsTablet.vue';
 import BookDetailsMobile from './book-details/BookDetailsMobile.vue';
 
 const ctx = provideBookDetailsPage();
+const authStore = useAuthStore();
+const isAdmin = computed(() => authStore.user?.isAdmin === true);
 // 章节多选 / 批量启动状态：三个变体的章节列表与下方对话框共用
 provideChapterBatch(ctx.chapterBatch);
 const { variant } = useDeviceVariant();
@@ -165,6 +169,11 @@ const { t } = useI18n();
         :loading="ctx.isSavingBook.value"
         @save="ctx.handleBookSave"
         @cancel="ctx.showBookDialog.value = false"
+      />
+      <PublishNovelDialog
+        v-if="isAdmin && bookOrNull"
+        v-model:visible="ctx.showPublishDialog.value"
+        :book="bookOrNull"
       />
 
       <!-- 导出菜单 + Popovers -->

@@ -2,11 +2,76 @@ import { ProxyService } from 'src/services/proxy-service';
 import { APICallError } from 'ai';
 import type { TextGenerationRequest } from 'src/services/ai/types/ai-service';
 import { providerError, sanitizeSensitiveText } from 'src/services/ai/providers/ai-sdk/errors';
+import { isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
+import { emitManagedAiBillingError } from 'src/services/managed-ai-events';
+import type { WalletSnapshot } from 'src/services/billing-service';
+import { LocalizedError } from 'src/utils/localized-error';
 
 interface WireMessage {
   role?: string;
   tool_call_id?: string;
   tool_calls?: { id: string; function?: { name: string; arguments: string } }[];
+}
+
+interface RawBillingErrorBody {
+  code?: unknown;
+  message?: unknown;
+  error?: { code?: unknown; message?: unknown };
+  model?: unknown;
+  starterEligible?: unknown;
+  requiredMicro?: unknown;
+  balance?: WalletSnapshot;
+}
+
+function createManagedBillingError(
+  status: number,
+  responseBody: string,
+): (LocalizedError & { statusCode: number; isRetryable: boolean }) | null {
+  let parsed: RawBillingErrorBody = {};
+  try {
+    parsed = JSON.parse(responseBody) as RawBillingErrorBody;
+  } catch {
+    /* non-JSON body still produces structured 402 error */
+  }
+  const rawCode =
+    typeof parsed.code === 'string'
+      ? parsed.code
+      : typeof parsed.error?.code === 'string'
+        ? parsed.error.code
+        : '';
+  const isInsufficient = status === 402 || rawCode === 'INSUFFICIENT_CREDITS';
+  const isFrozen = status === 403 && rawCode === 'ACCOUNT_FROZEN';
+  if (!isInsufficient && !isFrozen) return null;
+
+  const code = isFrozen ? 'AI_ACCOUNT_FROZEN' : 'AI_INSUFFICIENT_CREDITS';
+  const messageKey = isFrozen
+    ? 'settingsUi.models.errors.accountFrozen'
+    : 'settingsUi.models.errors.insufficientCredits';
+  const serverMessage =
+    typeof parsed.message === 'string'
+      ? parsed.message
+      : typeof parsed.error?.message === 'string'
+        ? parsed.error.message
+        : '';
+
+  emitManagedAiBillingError({
+    code,
+    message: serverMessage,
+    ...(typeof parsed.model === 'string' ? { model: parsed.model } : {}),
+    ...(typeof parsed.starterEligible === 'boolean'
+      ? { starterEligible: parsed.starterEligible }
+      : {}),
+    ...(typeof parsed.requiredMicro === 'number' ? { requiredMicro: parsed.requiredMicro } : {}),
+    ...(parsed.balance && typeof parsed.balance === 'object' ? { balance: parsed.balance } : {}),
+  });
+
+  const error = new LocalizedError(code, messageKey) as LocalizedError & {
+    statusCode: number;
+    isRetryable: boolean;
+  };
+  error.statusCode = status;
+  error.isRetryable = false;
+  return error;
 }
 
 export function transformOpenAIRequest(request: TextGenerationRequest) {
@@ -66,12 +131,16 @@ export function createProxyFetch(
   // SDK 只调用 fetch；Bun 的全局类型额外声明了浏览器不存在的 preconnect。
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
-    const proxied = ProxyService.getProxiedUrlForAI(url, useCorsProxy);
+    const isManaged = isManagedAiBaseUrl(url);
+    const proxied = isManaged ? url : ProxyService.getProxiedUrlForAI(url, useCorsProxy);
+    const requestInit: RequestInit | undefined = isManaged
+      ? { ...init, credentials: 'same-origin' }
+      : init;
     let response: Response;
     try {
       response = await fetch(
         input instanceof Request ? new Request(proxied, input) : proxied,
-        init,
+        requestInit,
       );
     } catch (error) {
       // 浏览器的连接失败通常只有 TypeError，没有 Node 的 cause.code。
@@ -88,6 +157,22 @@ export function createProxyFetch(
         });
       }
       throw error;
+    }
+    if (isManaged && (response.status === 402 || response.status === 403)) {
+      const responseBody = await response.text();
+      const billingError = createManagedBillingError(response.status, responseBody);
+      if (billingError) throw billingError;
+      throw providerError(
+        new APICallError({
+          message: response.statusText,
+          url: sanitizeSensitiveText(url, secrets),
+          requestBodyValues: undefined,
+          statusCode: response.status,
+          responseBody,
+          isRetryable: false,
+        }),
+        secrets,
+      );
     }
     // SDK 默认还重试 408/409；应用契约只允许 429、5xx 与连接错误重试。
     if (response.status === 408 || response.status === 409) {

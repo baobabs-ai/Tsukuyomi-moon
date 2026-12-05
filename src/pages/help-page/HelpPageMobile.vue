@@ -18,7 +18,7 @@ const currentDocDescription = computed(() => ctx.currentDoc.value?.description);
 
 <template>
   <div class="w-full relative">
-    <main class="min-w-0">
+    <div class="min-w-0">
       <!-- 手机端顶部工具栏 -->
       <div
         class="px-3 py-2 border-b border-white/10 flex items-center justify-between bg-night-900/30"
@@ -91,7 +91,7 @@ const currentDocDescription = computed(() => ctx.currentDoc.value?.description);
           </div>
         </div>
       </div>
-    </main>
+    </div>
 
     <!-- 文档抽屉 + TOC 抽屉（抽出到 HelpMobileDrawers） -->
     <HelpMobileDrawers />

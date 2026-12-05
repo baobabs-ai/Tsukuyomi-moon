@@ -1,7 +1,19 @@
 {
   "name": "saltedfish-translator",
   "main": "worker/index.ts",
-  "compatibility_date": "2026-01-01",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
   "assets": {
     "directory": "./dist/spa",
     "binding": "ASSETS",
@@ -14,6 +26,20 @@
       "database_name": "saltedfish-translator-db",
       "database_id": "a6ddd5a3-d62f-401c-af59-371e752e9f2a",
       "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CREDIT_LEDGER",
+        "class_name": "CreditLedger"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["CreditLedger"]
     }
   ],
   "triggers": {

@@ -1,12 +1,16 @@
 // Shared Worker test harness: real SQLite (node:sqlite) behind a D1-shaped adapter with
-// transactional batch() semantics, plus an in-memory R2 bucket.
+// transactional batch() semantics, SQLite-backed CreditLedger DO adapter, and in-memory R2 bucket.
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { CreditLedgerCore } from '../credit-ledger';
 import type {
+  CreditLedgerNamespace,
   D1Database,
   D1PreparedStatement,
   D1Result,
+  DoSqlCursor,
+  DoStorageAdapter,
   R2Bucket,
   R2ListResult,
   R2ObjectBody,
@@ -73,6 +77,109 @@ function createSqliteD1(sqlite: DatabaseSync): D1Database {
         sqlite.exec('ROLLBACK');
         throw error;
       }
+    },
+  };
+}
+
+function createSqliteDoStorage(): { storage: DoStorageAdapter; close: () => void } {
+  const db = new DatabaseSync(':memory:');
+  let alarmAt: number | null = null;
+  let inTx = false;
+
+  const storage: DoStorageAdapter = {
+    sql: {
+      exec<T extends Record<string, unknown> = Record<string, unknown>>(
+        query: string,
+        ...bindings: unknown[]
+      ): DoSqlCursor<T> {
+        const trimmed = query.trim();
+        // Multi-statement DDL batches (initSchema) use exec(); single statements use prepare().
+        if (bindings.length === 0 && trimmed.includes(';')) {
+          const statements = trimmed
+            .split(';')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (statements.length > 1) {
+            db.exec(trimmed);
+            return {
+              toArray: () => [],
+              one: () => {
+                throw new Error('No rows returned');
+              },
+            };
+          }
+        }
+        const stmt = db.prepare(trimmed);
+        const upper = trimmed.toUpperCase();
+        const returnsRows =
+          upper.startsWith('SELECT') || upper.startsWith('WITH') || upper.includes('RETURNING');
+        const rows = returnsRows
+          ? (stmt.all(...(bindings as SQLInputValue[])) as Record<string, unknown>[]).map(
+              (r) => ({ ...r }) as T,
+            )
+          : (() => {
+              stmt.run(...(bindings as SQLInputValue[]));
+              return [] as T[];
+            })();
+        return {
+          toArray: () => rows,
+          one: () => {
+            if (rows.length !== 1) {
+              throw new Error(`Expected 1 row, got ${rows.length}`);
+            }
+            return rows[0]!;
+          },
+        };
+      },
+    },
+    transactionSync<T>(closure: () => T): T {
+      if (inTx) return closure();
+      inTx = true;
+      db.exec('BEGIN');
+      try {
+        const out = closure();
+        db.exec('COMMIT');
+        return out;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      } finally {
+        inTx = false;
+      }
+    },
+    getAlarm: () => Promise.resolve(alarmAt),
+    setAlarm: (scheduledTime: number) => {
+      alarmAt = scheduledTime;
+      return Promise.resolve();
+    },
+    deleteAlarm: () => {
+      alarmAt = null;
+      return Promise.resolve();
+    },
+  };
+
+  return { storage, close: () => db.close() };
+}
+
+function createSqliteCreditLedgerNamespace(getEnv: () => WorkerEnv): CreditLedgerNamespace & {
+  closeAll: () => void;
+} {
+  const instances = new Map<string, { core: CreditLedgerCore; close: () => void }>();
+  return {
+    getByName(name: string) {
+      let entry = instances.get(name);
+      if (!entry) {
+        const { storage, close } = createSqliteDoStorage();
+        const core = new CreditLedgerCore(storage, getEnv());
+        core.initSchema();
+        entry = { core, close };
+        instances.set(name, entry);
+      }
+      return entry.core;
+    },
+    closeAll() {
+      for (const entry of instances.values()) entry.close();
+      instances.clear();
     },
   };
 }
@@ -145,7 +252,7 @@ export function apiRequest(
     rawBody?: string;
     cookie?: string;
     origin?: string | null;
-    headers?: Record<string, string>;
+    headers?: Record<string, string> | undefined;
   } = {},
 ): Request {
   const method = options.method ?? 'GET';
@@ -184,5 +291,15 @@ export function createTestEnv(): {
       fetch: () => Promise.resolve(new Response('<html>SPA</html>', { status: 200 })),
     },
   };
+  const creditLedger = createSqliteCreditLedgerNamespace(() => env);
+  env.CREDIT_LEDGER = creditLedger;
+
+  // Ensure per-user in-memory DO SQLite instances close when sqlite.close() runs in afterEach.
+  const origClose = sqlite.close.bind(sqlite);
+  sqlite.close = () => {
+    creditLedger.closeAll();
+    origClose();
+  };
+
   return { sqlite, r2, env };
 }

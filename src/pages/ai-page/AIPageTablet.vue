@@ -12,6 +12,7 @@ import type { AIModel } from 'src/services/ai/types/ai-model';
 import { isPortrait } from 'src/utils/device-orientation';
 import AIRoutingPickerDialog from './AIRoutingPickerDialog.vue';
 import PageHeader from 'src/components/layout/PageHeader.vue';
+import AIEmptyModelsState from 'src/components/ai/AIEmptyModelsState.vue';
 const { t } = useI18n();
 
 const ctx = injectAIPage();
@@ -33,6 +34,10 @@ const emptyModelsText = computed(() =>
 const hasNoSearch = computed(() => !ctx.searchQuery.value);
 const modelBadgeText = (model: { enabled: boolean }) =>
   model.enabled ? t('aiUi.enabled') : t('aiUi.disabled');
+const modelSubtitle = (model: AIModel) =>
+  ctx.isManagedModel(model)
+    ? `${t('aiUi.managedCreditsBadge')} · ${model.model}`
+    : `${ctx.getProviderLabel(model.provider)} · ${model.model}`;
 const hasDefaultTasks = (model: AIModel) => ctx.hasDefaultTasks(model);
 const isRoutingRowEmpty = (row: { modelId: string | null }) => !row.modelId;
 const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
@@ -63,6 +68,13 @@ const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
             />
           </InputGroupAddon>
         </InputGroup>
+        <Button
+          v-if="ctx.canAddManagedModel.value"
+          :label="t('aiUi.addManagedModel')"
+          icon="pi pi-sparkles"
+          class="p-button-outlined p-button-sm ait-add-btn"
+          @click="ctx.addManagedModel"
+        />
         <Button
           :label="t('aiUi.addModel')"
           icon="pi pi-plus"
@@ -107,17 +119,15 @@ const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
             <span class="ait-byok-sub">{{ t('aiUi.byokSync') }}</span>
           </div>
 
-          <div v-if="ctx.filteredModels.value.length === 0" class="ait-empty">
-            <i class="pi pi-sparkles ait-empty-icon" aria-hidden="true" />
-            <p>{{ emptyModelsText }}</p>
-            <Button
-              v-if="hasNoSearch"
-              :label="t('aiUi.firstModel')"
-              icon="pi pi-plus"
-              class="p-button-primary"
-              @click="ctx.addModel"
-            />
-          </div>
+          <AIEmptyModelsState
+            v-if="ctx.filteredModels.value.length === 0"
+            :message="emptyModelsText"
+            :show-actions="hasNoSearch"
+            :can-add-managed="ctx.canAddManagedModel.value"
+            variant="tablet"
+            @add-managed="ctx.addManagedModel"
+            @add-first="ctx.addModel"
+          />
 
           <template v-else>
             <div v-for="group in ctx.providerGroups.value" :key="group.provider" class="ait-group">
@@ -147,9 +157,7 @@ const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
                   />
                   <div class="ait-model-title">
                     <div class="ait-model-name">{{ model.name }}</div>
-                    <div class="ait-model-sub">
-                      {{ ctx.getProviderLabel(model.provider) }} · {{ model.model }}
-                    </div>
+                    <div class="ait-model-sub">{{ modelSubtitle(model) }}</div>
                   </div>
                   <span class="ait-badge" :class="{ 'ait-badge-green': model.enabled }">
                     {{ modelBadgeText(model) }}

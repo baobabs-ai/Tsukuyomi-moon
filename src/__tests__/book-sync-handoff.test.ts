@@ -19,8 +19,10 @@ afterEach(() => {
 });
 
 function router() {
-  return { push: vi.fn(() => Promise.resolve()) } as unknown as Router & {
-    push: ReturnType<typeof vi.fn>;
+  const push = vi.fn(() => Promise.resolve());
+  return {
+    push,
+    instance: { push } as unknown as Router,
   };
 }
 
@@ -31,7 +33,7 @@ describe('交给 AI 导入器', () => {
     const run = vi.spyOn(ImportAgentService, 'run');
     const nav = router();
 
-    const taskId = await handoffToImporter('https://example.com/novel/1', nav);
+    const taskId = await handoffToImporter('https://example.com/novel/1', nav.instance);
 
     expect(createTask).toHaveBeenCalledWith('Import: example.com');
     expect(registerUrl).toHaveBeenCalledWith(taskId, 'https://example.com/novel/1');
@@ -46,7 +48,7 @@ describe('交给 AI 导入器', () => {
     const createTask = vi.spyOn(ImportRepository, 'createTask');
     const nav = router();
 
-    await expect(handoffToImporter('https://example.com/novel/1', nav)).rejects.toThrow(
+    await expect(handoffToImporter('https://example.com/novel/1', nav.instance)).rejects.toThrow(
       'IMPORT_DISABLED',
     );
     expect(createTask).not.toHaveBeenCalled();
@@ -60,7 +62,7 @@ describe('用 AI 导入器修复配方', () => {
   it('打开修复任务并跳转，不启动 Agent', async () => {
     const run = vi.spyOn(ImportAgentService, 'run');
     const nav = router();
-    const taskId = await repairWithImporter(book, '目录无法复现', nav);
+    const taskId = await repairWithImporter(book, '目录无法复现', nav.instance);
     expect(nav.push).toHaveBeenCalledWith(`/import/${taskId}`);
     expect((await ImportRepository.getTask(taskId))?.purpose).toEqual({
       kind: 'recipe-repair',
@@ -73,7 +75,9 @@ describe('用 AI 导入器修复配方', () => {
   it('AI 导入关闭时拒绝，不创建任务', async () => {
     FEATURES.importWorkspace = false;
     const createTask = vi.spyOn(ImportRepository, 'createTask');
-    await expect(repairWithImporter(book, '失效', router())).rejects.toThrow('IMPORT_DISABLED');
+    await expect(repairWithImporter(book, '失效', router().instance)).rejects.toThrow(
+      'IMPORT_DISABLED',
+    );
     expect(createTask).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-const { t: i18nT } = useI18n();
+const { t: i18nT, locale } = useI18n();
 
 import Menu from 'primevue/menu';
 import type { MenuItem } from 'primevue/menuitem';
@@ -13,7 +13,8 @@ import type { Novel } from 'src/models/novel';
 import { useMainNavActive, type MainNavTab } from 'src/composables/useMainNavActive';
 import { isNavTabEnabled } from 'src/constants/features';
 import { useIssueReportUrl } from 'src/composables/useIssueReportUrl';
-import { READER_SITE_URL } from 'src/utils/project-links';
+import { getReaderSiteUrl } from 'src/utils/project-links';
+import { isElectron } from 'src/utils/platform';
 
 interface Props {
   collapsed?: boolean;
@@ -116,8 +117,25 @@ const topNav = computed(() =>
 );
 
 const bottomNav = computed<NavEntry[]>(() => [
+  ...(!isElectron()
+    ? [
+        {
+          label: i18nT('authUi.billing.navLabel'),
+          icon: 'pi pi-wallet',
+          path: '/billing',
+          tab: 'billing' as const,
+        },
+      ]
+    : []),
   ...(authStore.user?.isAdmin === true
-    ? [{ label: i18nT('authUi.admin.navLabel'), icon: 'pi pi-shield', path: '/admin', tab: 'admin' as const }]
+    ? [
+        {
+          label: i18nT('authUi.admin.navLabel'),
+          icon: 'pi pi-shield',
+          path: '/admin',
+          tab: 'admin' as const,
+        },
+      ]
     : []),
   { label: i18nT('libraryUi.settings'), icon: 'pi pi-cog', path: '/settings', tab: 'settings' },
   { label: i18nT('libraryUi.help'), icon: 'pi pi-question-circle', path: '/help', tab: 'help' },
@@ -137,6 +155,7 @@ const toMenuItems = (entries: NavEntry[]): MenuItem[] =>
 // 反馈问题：外链到 GitHub 新建 Issue，不属于路由导航，没有激活态
 const issueReportUrl = useIssueReportUrl();
 const issueReportIcon = 'pi pi-megaphone';
+const readerSiteUrl = computed(() => getReaderSiteUrl(locale.value));
 
 const topItems = computed<MenuItem[]>(() => toMenuItems(topNav.value));
 const bottomItems = computed<MenuItem[]>(() => [
@@ -144,7 +163,7 @@ const bottomItems = computed<MenuItem[]>(() => [
   {
     label: i18nT('libraryUi.readerSite'),
     icon: 'pi pi-globe',
-    url: READER_SITE_URL,
+    url: readerSiteUrl.value,
     target: '_blank',
   },
   {
@@ -196,7 +215,7 @@ const bottomItems = computed<MenuItem[]>(() => [
       </button>
       <a
         class="side-rail-item"
-        :href="READER_SITE_URL"
+        :href="readerSiteUrl"
         target="_blank"
         rel="noopener noreferrer"
         :aria-label="i18nT('libraryUi.readerSite')"

@@ -2,6 +2,29 @@
 
 Common questions about using Salted Fish Translator.
 
+## How do Managed AI credits compare to Bring Your Own Key (BYOK)? {#faq-managed-vs-byok}
+
+Salted Fish Translator supports both **Managed AI Credits** (zero API setup) and **Bring Your Own Key (BYOK)** — and you can switch or mix them anytime under **AI Models**:
+
+- **Free 5-Chapter Starter Trial (100 credits):** Every newly registered account receives **100 free starter credits** (~5+ chapters in Fast Mode — no credit card required). Starter credits work on our curated Fast Mode starter models (`Gemini 2.5 Flash`, `DeepSeek Chat v3`, `GPT-4.1 mini`).
+- **BYOK (always free):** Connect your own OpenAI, Google Gemini, Anthropic, DeepSeek, or custom OpenAI-compatible API key. BYOK keys stay on your device's IndexedDB and are never uploaded to Salted Fish Cloud Sync.
+
+## What plans and non-expiring top-up packs are available? {#faq-plans-topups}
+
+Visit **Billing & Credits** (`/billing`) to manage subscriptions or one-time credit packs:
+
+- **Free (BYOK):** $0 — 100 free starter credits, 50 MiB private cloud sync, unlimited BYOK.
+- **Reader ($9.99 / month):** **6,000 monthly credits** (~400 chapters in Fast Mode), **250 MiB** private cloud sync, and access to both Fast & Deep Mode models.
+- **Pro ($19.99 / month):** **13,000 monthly credits** (~860 chapters in Fast Mode), **1 GiB** private cloud sync, and full model access.
+- **Non-Expiring Top-Up Packs:** **$5 (3,200 credits)**, **$15 (10,000 credits, +4% bonus)**, and **$30 (21,000 credits, +9% bonus)**. Top-up credits **never expire** and are only spent after your monthly subscription credits run out.
+
+## How do Referral Rewards work? {#faq-referrals}
+
+Copy your personal invite link from **Billing & Credits** (`/billing`):
+
+- When a friend signs up through your link and makes their first qualifying purchase of **$5 or more** (subscription or top-up), both of you earn **non-expiring top-up credits**: **+1,500 credits** for you and **+750 credits** for your friend.
+- Rewards vest automatically after a **14-day vesting period** once the payment settles without refund or dispute.
+
 ## Why is translating Chapter 1 or using Gemini Flash slow? {#faq-translation-speed}
 
 Two settings strongly affect how long a chapter takes to translate:

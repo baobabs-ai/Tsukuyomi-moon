@@ -24,6 +24,7 @@ import ConfirmDialog from 'primevue/confirmdialog';
 import BatchEmbeddingsTestQueryDialog from 'src/components/dialogs/BatchEmbeddingsTestQueryDialog.vue';
 import TaskCenter from 'src/components/task-center/TaskCenter.vue';
 import AuthDialog from 'src/components/auth/AuthDialog.vue';
+import InsufficientCreditsDialog from 'src/components/billing/InsufficientCreditsDialog.vue';
 import { provideTaskCenter } from 'src/composables/task-center/useTaskCenter';
 
 const { variant } = useDeviceVariant();
@@ -59,6 +60,7 @@ const variantComponent = computed(() => {
   <ConfirmDialog group="force-sync" />
   <AskUserDialog />
   <AuthDialog />
+  <InsufficientCreditsDialog />
   <QuickStartGuideDialog :visible="quickStartGuideVisible" @dismiss="dismissQuickStartGuide" />
   <TaskCenter />
   <BatchEmbeddingsTestQueryDialog

@@ -1,4 +1,5 @@
-import { errorResponse } from './http';
+import { errorResponse, getClientIp, readBodyBytesCapped } from './http';
+import type { D1Database, WorkerEnv } from './types';
 
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -10,6 +11,8 @@ const UPSTREAM_TIMEOUT_MS = 20_000;
 const BODYLESS_STATUSES = new Set([204, 205, 304]);
 const IXDZS8_BID_PATTERN = /^\d{1,12}$/;
 const IXDZS8_CLIST_PATH = '/api/ixdzs8/novel/clist';
+const SCRAPER_RATE_LIMIT = 60;
+const SCRAPER_RATE_WINDOW_MS = 60 * 1000;
 
 /** Headers that make the envelope inert even if a user navigates to the proxy URL directly. */
 const SAFE_ENVELOPE_HEADERS: Record<string, string> = {
@@ -58,34 +61,76 @@ function matchScraperTarget(
 
 class UpstreamTooLargeError extends Error {}
 
+/**
+ * Atomic per-IP sliding-window counter backed by `auth_rate_limits` (`scraper:<ip>:<slot>`).
+ * Weights the preceding window by `(1 - elapsed / windowMs)` to prevent boundary bursts, and
+ * rejects without inflating the counter when the weighted total reaches `SCRAPER_RATE_LIMIT`.
+ */
+async function consumeScraperRateLimit(
+  db: D1Database,
+  ip: string,
+): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {
+  const now = Date.now();
+  const slot = Math.floor(now / SCRAPER_RATE_WINDOW_MS);
+  const slotStart = slot * SCRAPER_RATE_WINDOW_MS;
+  const prevSlotStart = (slot - 1) * SCRAPER_RATE_WINDOW_MS;
+  const currentKey = `scraper:${ip}:${slot}`;
+  const prevKey = `scraper:${ip}:${slot - 1}`;
+  const elapsedFraction = (now - slotStart) / SCRAPER_RATE_WINDOW_MS;
+  const prevWeight = 1 - elapsedFraction;
+
+  const updated = await db
+    .prepare(
+      `INSERT INTO auth_rate_limits (bucket_key, count, window_start)
+       SELECT ?1, 1, ?2
+       WHERE (
+         COALESCE((SELECT count FROM auth_rate_limits WHERE bucket_key = ?1), 0)
+         + COALESCE((SELECT count FROM auth_rate_limits WHERE bucket_key = ?3 AND window_start = ?4), 0) * ?5
+       ) < ?6
+       ON CONFLICT(bucket_key) DO UPDATE SET
+         count = auth_rate_limits.count + 1
+       RETURNING count`,
+    )
+    .bind(currentKey, slotStart, prevKey, prevSlotStart, prevWeight, SCRAPER_RATE_LIMIT)
+    .first<{ count: number }>();
+
+  if (updated !== null) {
+    return { allowed: true };
+  }
+
+  const counts = await db
+    .prepare(
+      `SELECT
+         COALESCE((SELECT count FROM auth_rate_limits WHERE bucket_key = ?1), 0) AS current_count,
+         COALESCE((SELECT count FROM auth_rate_limits WHERE bucket_key = ?2 AND window_start = ?3), 0) AS prev_count`,
+    )
+    .bind(currentKey, prevKey, prevSlotStart)
+    .first<{ current_count: number; prev_count: number }>();
+
+  const currentCount = Number(counts?.current_count ?? SCRAPER_RATE_LIMIT);
+  const prevCount = Number(counts?.prev_count ?? 0);
+  let waitMs: number;
+  if (currentCount >= SCRAPER_RATE_LIMIT || prevCount <= 0) {
+    const remainingInSlot = slotStart + SCRAPER_RATE_WINDOW_MS - now;
+    waitMs = remainingInSlot + Math.ceil(SCRAPER_RATE_WINDOW_MS / SCRAPER_RATE_LIMIT);
+  } else {
+    const headroom = SCRAPER_RATE_LIMIT - currentCount;
+    const targetElapsed = 1 - headroom / prevCount;
+    const targetTs = slotStart + targetElapsed * SCRAPER_RATE_WINDOW_MS;
+    waitMs = Math.max(1000, targetTs - now);
+  }
+  const retryAfterSeconds = Math.max(1, Math.ceil(waitMs / 1000));
+  return { allowed: false, retryAfterSeconds };
+}
+
 /** Reads the upstream body with a hard byte cap so a huge page can't exhaust Worker memory. */
 async function readCappedBody(response: Response): Promise<Uint8Array> {
-  const declared = Number(response.headers.get('content-length') ?? '0');
-  if (Number.isFinite(declared) && declared > MAX_UPSTREAM_BYTES) {
-    throw new UpstreamTooLargeError();
+  const result = await readBodyBytesCapped(response, MAX_UPSTREAM_BYTES);
+  if (!result.ok) {
+    if (result.reason === 'too_large') throw new UpstreamTooLargeError();
+    throw new Error('UPSTREAM_READ_ERROR');
   }
-  if (!response.body) return new Uint8Array(0);
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_UPSTREAM_BYTES) {
-      await reader.cancel();
-      throw new UpstreamTooLargeError();
-    }
-    chunks.push(value);
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged;
+  return result.bytes;
 }
 
 function sniffMetaCharset(bytes: Uint8Array): string | null {
@@ -165,12 +210,31 @@ async function fetchFollowingSafeRedirects(
   return { response: upstreamRes, finalUrl: currentUrl };
 }
 
+async function enforceScraperRateLimit(
+  request: Request,
+  env: WorkerEnv,
+): Promise<Response | null> {
+  const rate = await consumeScraperRateLimit(env.DB, getClientIp(request));
+  if (rate.allowed) return null;
+  return errorResponse(
+    429,
+    'RATE_LIMITED',
+    'Too many scraper requests. Please try again later.',
+    undefined,
+    { 'Retry-After': String(rate.retryAfterSeconds) },
+  );
+}
+
 /**
  * Narrow, CSRF-safe GET adapter for ixdzs8.com's full chapter list API.
  * Validates a numeric `bid` and translates it server-side into `POST https://ixdzs8.com/novel/html`
  * without exposing a generic POST proxy.
  */
-async function handleIxdzs8CatalogList(request: Request, url: URL): Promise<Response> {
+async function handleIxdzs8CatalogList(
+  request: Request,
+  url: URL,
+  env: WorkerEnv,
+): Promise<Response> {
   if (request.method.toUpperCase() !== 'GET') {
     return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Scraper proxy only supports GET requests.');
   }
@@ -178,6 +242,9 @@ async function handleIxdzs8CatalogList(request: Request, url: URL): Promise<Resp
   if (!IXDZS8_BID_PATTERN.test(bid)) {
     return errorResponse(400, 'INVALID_BOOK_ID', 'A numeric ixdzs8 book ID is required.');
   }
+
+  const rateLimited = await enforceScraperRateLimit(request, env);
+  if (rateLimited) return rateLimited;
 
   const upstreamUrl = 'https://ixdzs8.com/novel/html';
   try {
@@ -206,9 +273,10 @@ async function handleIxdzs8CatalogList(request: Request, url: URL): Promise<Resp
 export async function handleScraperProxyRoute(
   request: Request,
   url: URL,
+  env: WorkerEnv,
 ): Promise<Response | null> {
   if (url.pathname === IXDZS8_CLIST_PATH) {
-    return handleIxdzs8CatalogList(request, url);
+    return handleIxdzs8CatalogList(request, url, env);
   }
 
   const matched = matchScraperTarget(url);
@@ -217,6 +285,9 @@ export async function handleScraperProxyRoute(
   if (request.method.toUpperCase() !== 'GET') {
     return errorResponse(405, 'METHOD_NOT_ALLOWED', 'Scraper proxy only supports GET requests.');
   }
+
+  const rateLimited = await enforceScraperRateLimit(request, env);
+  if (rateLimited) return rateLimited;
 
   const upstreamHeaders = new Headers({
     'User-Agent': BROWSER_USER_AGENT,

@@ -18,10 +18,12 @@ import {
 } from 'src/services/ai/providers/ai-sdk/errors';
 import { ANTHROPIC_CACHE_BREAKPOINT } from 'src/services/ai/providers/ai-sdk/anthropic';
 import { modelRejectsTemperature } from 'src/services/ai/core/temperature-support';
+import { isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
+import { emitManagedAiSettled } from 'src/services/managed-ai-events';
 import { LocalizedError } from 'src/utils/localized-error';
 
 function validateConfig(config: AIServiceConfig) {
-  if (!config.apiKey?.trim()) throw apiKeyRequired();
+  if (!isManagedAiBaseUrl(config.baseUrl) && !config.apiKey?.trim()) throw apiKeyRequired();
   if (!config.model?.trim())
     throw new LocalizedError('AI_MODEL_REQUIRED', 'settingsUi.models.errors.modelRequired');
 }
@@ -42,6 +44,7 @@ export class AiSdkAIService implements AIService {
     validateConfig(config);
     if (!request.prompt?.trim() && !request.messages?.length)
       throw new LocalizedError('AI_PROMPT_REQUIRED', 'settingsUi.models.errors.promptRequired');
+    const managed = isManagedAiBaseUrl(config.baseUrl);
     const model = createModel(this.provider, config, request);
     const messages = toModelMessages(request, this.provider);
     const limit = request.maxOutputTokens ?? config.maxOutputTokens;
@@ -90,12 +93,14 @@ export class AiSdkAIService implements AIService {
       onError: () => {}, // 错误从 fullStream 交给调用方，避免 SDK 重复输出日志。
     });
     try {
-      return await collectStream(
+      const collected = await collectStream(
         result.fullStream,
         model.responseMetadata,
         onChunk,
         model.abortSignal,
       );
+      if (managed) emitManagedAiSettled();
+      return collected;
     } catch (error) {
       throw providerError(error, collectRequestSecrets(config));
     }
@@ -108,7 +113,7 @@ export class AiSdkAIService implements AIService {
     >,
   ) {
     try {
-      if (!config.apiKey?.trim()) throw apiKeyRequired();
+      if (!isManagedAiBaseUrl(config.baseUrl) && !config.apiKey?.trim()) throw apiKeyRequired();
       return {
         success: true,
         message: '模型列表获取成功',

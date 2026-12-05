@@ -37,7 +37,11 @@ import { mergeTaskModelSettings } from './settings/task-default-models';
 import { mergeApiKeySettings } from './settings/api-keys';
 import { isEqual, omit } from 'lodash';
 import { isTimeDifferent, isNewlyAdded as checkIsNewlyAdded } from 'src/utils/time-utils';
-import { normalizeMemoriesForSync, stripNovelLocalFields } from 'src/utils/sync-strip';
+import {
+  isOversizedInlineCoverUrl,
+  normalizeMemoriesForSync,
+  stripNovelLocalFields,
+} from 'src/utils/sync-strip';
 import { memoryModifiedAt } from 'src/utils/memory-timestamps';
 import { getErrorMessage } from 'src/utils/error-message';
 import { LocalizedError } from 'src/utils/localized-error';
@@ -574,8 +578,19 @@ async function mergeNovelKeepingPrimary(
     return primaryNovel;
   }
 
+  // Cloud Sync intentionally strips >64 KiB inline base64 covers on upload, leaving `cover: undefined`
+  // on the remote copy. Preserve the local device's oversized inline cover when merging a newer
+  // remote novel that has no replacement cover.
+  const preservedLocalCover =
+    preferRemoteSelection &&
+    !primaryNovel.cover &&
+    isOversizedInlineCoverUrl(secondaryNovel.cover?.url)
+      ? { cover: secondaryNovel.cover }
+      : {};
+
   return {
     ...primaryNovel,
+    ...preservedLocalCover,
     alternateTitles: mergeUniqueStrings(
       primaryNovel.alternateTitles,
       secondaryNovel.alternateTitles,
@@ -1719,7 +1734,11 @@ export class SyncDataService {
         !!remoteCovers.find((c) => c.id === localCover.id) ||
         (localUrl ? !!remoteCovers.find((c) => normalizeCoverUrl(c?.url) === localUrl) : false);
       if (existsInRemote) continue;
-      if (remoteCovers.length === 0 || checkIsNewlyAdded(localCover.addedAt, syncTime)) {
+      if (
+        remoteCovers.length === 0 ||
+        checkIsNewlyAdded(localCover.addedAt, syncTime) ||
+        isOversizedInlineCoverUrl(localCover?.url)
+      ) {
         result.push(localCover);
       }
     }
@@ -3046,6 +3065,9 @@ export class SyncDataService {
     for (const localCover of localCoversSnapshot) {
       if (remoteCoverIds.has(localCover.id)) continue;
       if (remoteCoverUrls.has(normalizeCoverUrl(localCover.url))) continue;
+      // Cloud Sync intentionally excludes >64 KiB inline base64 covers from uploads; their
+      // absence from remote cover-history does not mean they were deleted on another device.
+      if (isOversizedInlineCoverUrl(localCover.url)) continue;
       const addedAt = localCover.addedAt
         ? new Date(localCover.addedAt as unknown as string | number | Date).getTime()
         : 0;

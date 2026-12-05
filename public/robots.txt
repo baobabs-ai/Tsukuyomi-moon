@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Allow: /help
+Allow: /help/faq
+Allow: /billing
+Disallow: /admin
+Disallow: /api/
+
+Sitemap: https://app.saltedfishstories.com/sitemap.xml

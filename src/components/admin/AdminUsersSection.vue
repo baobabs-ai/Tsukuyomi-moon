@@ -1,71 +1,3 @@
-<script setup lang="ts">
-import { computed } from 'vue';
-import { useI18n } from 'vue-i18n';
-import Button from 'primevue/button';
-import InputText from 'primevue/inputtext';
-import ProgressBar from 'primevue/progressbar';
-import Select from 'primevue/select';
-import Tag from 'primevue/tag';
-import type { AdminUserRow, AdminUserSort } from 'src/services/admin-service';
-import { formatFileSize } from 'src/utils/format';
-
-const props = defineProps<{
-  users: AdminUserRow[];
-  totalUsers: number;
-  currentUserId: string;
-  searchQuery: string;
-  sortBy: AdminUserSort;
-}>();
-
-const emit = defineEmits<{
-  'update:searchQuery': [value: string];
-  'update:sortBy': [value: AdminUserSort];
-  search: [];
-  edit: [user: AdminUserRow];
-  clearLibrary: [user: AdminUserRow];
-  toggleDisable: [user: AdminUserRow];
-}>();
-
-const { t, locale } = useI18n();
-
-const sortOptions = computed(() => [
-  { label: t('authUi.admin.sortBytes'), value: 'bytes' as const },
-  { label: t('authUi.admin.sortCreated'), value: 'created' as const },
-  { label: t('authUi.admin.sortSynced'), value: 'synced' as const },
-]);
-
-const formatSynced = (ts: number | null): string =>
-  ts ? new Date(ts).toLocaleString(locale.value) : t('authUi.admin.neverSynced');
-
-const storagePercent = (row: AdminUserRow): number => {
-  if (row.effectiveQuotaBytes <= 0) return 100;
-  return Math.min(100, Math.round((row.committedBytes / row.effectiveQuotaBytes) * 100));
-};
-
-const planLabel = (plan: string): string => {
-  if (plan === 'pro') return t('authUi.planPro');
-  if (plan === 'reader') return t('authUi.planReader');
-  return t('authUi.planFree');
-};
-
-const statusLabel = (row: AdminUserRow): string =>
-  row.disabledAt === null ? t('authUi.admin.statusActive') : t('authUi.admin.statusDisabled');
-
-const statusSeverity = (row: AdminUserRow): 'success' | 'danger' =>
-  row.disabledAt === null ? 'success' : 'danger';
-
-const toggleLabel = (row: AdminUserRow): string =>
-  row.disabledAt === null ? t('authUi.admin.disableUser') : t('authUi.admin.enableUser');
-
-const toggleSeverity = (row: AdminUserRow): 'danger' | 'secondary' =>
-  row.disabledAt === null ? 'danger' : 'secondary';
-
-const hasNoCloudData = (row: AdminUserRow): boolean =>
-  row.committedBytes === 0 && row.pendingBytes === 0;
-
-const isSelf = (row: AdminUserRow): boolean => row.id === props.currentUserId;
-</script>
-
 <template>
   <section class="rounded-xl border border-white/10 bg-white/[0.03] p-4 sm:p-5 space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -124,7 +56,7 @@ const isSelf = (row: AdminUserRow): boolean => row.id === props.currentUserId;
               <div class="text-moon/55">{{ row.email }}</div>
             </td>
             <td class="py-2.5 px-3">
-              <Tag :value="planLabel(row.plan)" severity="secondary" />
+              <Tag :value="t(getPlanLabelKey(row.plan))" severity="secondary" />
             </td>
             <td class="py-2.5 px-3 min-w-[160px]">
               <div class="tabular-nums text-moon/85 mb-1">
@@ -176,5 +108,89 @@ const isSelf = (row: AdminUserRow): boolean => row.id === props.currentUserId;
         </tbody>
       </table>
     </div>
+
+    <OffsetPaginationBar
+      v-if="showPagination"
+      :offset="offset"
+      :count="users.length"
+      :total="totalUsers"
+      :has-prev="hasPrev"
+      :has-more="hasMore"
+      :loading="false"
+      @prev-page="emit('prevPage')"
+      @next-page="emit('nextPage')"
+    />
   </section>
 </template>
+
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
+import Button from 'primevue/button';
+import InputText from 'primevue/inputtext';
+import ProgressBar from 'primevue/progressbar';
+import Select from 'primevue/select';
+import Tag from 'primevue/tag';
+import OffsetPaginationBar from 'src/components/common/OffsetPaginationBar.vue';
+import type { AdminUserRow, AdminUserSort } from 'src/services/admin-service';
+import { formatFileSize } from 'src/utils/format';
+import { getPlanLabelKey } from 'src/utils/plan-label';
+
+const props = defineProps<{
+  users: AdminUserRow[];
+  totalUsers: number;
+  offset: number;
+  limit: number;
+  hasPrev: boolean;
+  hasMore: boolean;
+  currentUserId: string;
+  searchQuery: string;
+  sortBy: AdminUserSort;
+}>();
+
+const emit = defineEmits<{
+  'update:searchQuery': [value: string];
+  'update:sortBy': [value: AdminUserSort];
+  search: [];
+  prevPage: [];
+  nextPage: [];
+  edit: [user: AdminUserRow];
+  clearLibrary: [user: AdminUserRow];
+  toggleDisable: [user: AdminUserRow];
+}>();
+
+const { t, locale } = useI18n();
+
+const sortOptions = computed(() => [
+  { label: t('authUi.admin.sortBytes'), value: 'bytes' as const },
+  { label: t('authUi.admin.sortCreated'), value: 'created' as const },
+  { label: t('authUi.admin.sortSynced'), value: 'synced' as const },
+]);
+
+const showPagination = computed(() => props.totalUsers > props.limit || props.offset > 0);
+
+const formatSynced = (ts: number | null): string =>
+  ts ? new Date(ts).toLocaleString(locale.value) : t('authUi.admin.neverSynced');
+
+const storagePercent = (row: AdminUserRow): number => {
+  if (row.effectiveQuotaBytes <= 0) return 100;
+  return Math.min(100, Math.round((row.committedBytes / row.effectiveQuotaBytes) * 100));
+};
+
+const statusLabel = (row: AdminUserRow): string =>
+  row.disabledAt === null ? t('authUi.admin.statusActive') : t('authUi.admin.statusDisabled');
+
+const statusSeverity = (row: AdminUserRow): 'success' | 'danger' =>
+  row.disabledAt === null ? 'success' : 'danger';
+
+const toggleLabel = (row: AdminUserRow): string =>
+  row.disabledAt === null ? t('authUi.admin.disableUser') : t('authUi.admin.enableUser');
+
+const toggleSeverity = (row: AdminUserRow): 'danger' | 'secondary' =>
+  row.disabledAt === null ? 'danger' : 'secondary';
+
+const hasNoCloudData = (row: AdminUserRow): boolean =>
+  row.committedBytes === 0 && row.pendingBytes === 0;
+
+const isSelf = (row: AdminUserRow): boolean => row.id === props.currentUserId;
+</script>

@@ -41,6 +41,9 @@ export default {
         promptRequired: '提示詞或訊息清單不能為空',
         unsupportedProvider: '不支援的 AI 提供者：{provider}',
         modelListFailed: '取得模型清單失敗：{status} {detail}',
+        insufficientCredits:
+          '託管 AI 積分不足，無法執行本次請求。請儲值積分或切換為自帶金鑰（BYOK）。',
+        accountFrozen: '目前帳號的託管 AI 存取已暫時凍結，請聯絡站點支援。',
       },
     },
     embedding: {

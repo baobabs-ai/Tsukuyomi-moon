@@ -213,7 +213,7 @@ describe('useGistSync (manifest-driven flow)', () => {
         expect.objectContaining({ [novelEntryKey('book-1')]: expect.any(Object) }),
         expect.objectContaining({ structureConflicts: expect.any(Array) }),
       );
-      expect(mockSettingsStore.updateLastRemoteETag).toHaveBeenCalledWith('etag-v2');
+      expect(mockSettingsStore.updateLastRemoteETag).toHaveBeenCalledWith('etag-v2', SyncType.Gist);
       expect(mockSettingsStore.updateKnownRemoteHashes).toHaveBeenCalled();
     });
 
@@ -240,9 +240,12 @@ describe('useGistSync (manifest-driven flow)', () => {
       expect(deleteSpy).toHaveBeenCalledWith([
         { key: novelEntryKey('book-2'), deletedAt: '2026-04-15T12:00:00Z' },
       ]);
-      expect(mockSettingsStore.updateKnownRemoteTombstones).toHaveBeenCalledWith({
-        [novelEntryKey('book-2')]: '2026-04-15T12:00:00Z',
-      });
+      expect(mockSettingsStore.updateKnownRemoteTombstones).toHaveBeenCalledWith(
+        {
+          [novelEntryKey('book-2')]: '2026-04-15T12:00:00Z',
+        },
+        SyncType.Gist,
+      );
     });
 
     it('remote deletion empty: skips applyRemoteDeletions entirely', async () => {
@@ -395,7 +398,7 @@ describe('useGistSync (manifest-driven flow)', () => {
       await sync();
 
       expect(uploadSpy).toHaveBeenCalled();
-      expect(mockSettingsStore.updateLastRemoteETag).toHaveBeenCalledWith('etag-v2');
+      expect(mockSettingsStore.updateLastRemoteETag).toHaveBeenCalledWith('etag-v2', SyncType.Gist);
       expect(mockSettingsStore.updateKnownRemoteHashes).toHaveBeenCalled();
     });
 
@@ -724,7 +727,7 @@ describe('useGistSync (manifest-driven flow)', () => {
       expect(legacyDownloadSpy).toHaveBeenCalled();
       expect(applySpy).toHaveBeenCalled();
       // After migration, knownRemoteHashes is cleared to trigger full upload
-      expect(mockSettingsStore.updateKnownRemoteHashes).toHaveBeenCalledWith({});
+      expect(mockSettingsStore.updateKnownRemoteHashes).toHaveBeenCalledWith({}, SyncType.Gist);
       expect(uploadSpy).toHaveBeenCalled();
     });
 

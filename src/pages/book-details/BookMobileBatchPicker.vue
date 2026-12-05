@@ -17,8 +17,8 @@ const { t } = useI18n();
 const ctx = injectBookDetailsPage();
 
 // 菜单项 key：分隔符用 sep-idx，其余用 label，保证 v-for 稳定
-const itemKey = (item: MenuItem, idx: number) =>
-  item.separator ? `sep-${idx}` : (item.label ?? `item-${idx}`);
+const itemKey = (item: MenuItem, idx: number): string =>
+  item.separator ? `sep-${idx}` : typeof item.label === 'string' ? item.label : `item-${idx}`;
 // 危险项样式：沿用桌面菜单的 mbr-menu-danger 标记类
 const isDanger = (item: MenuItem) => item.class === 'mbr-menu-danger';
 </script>

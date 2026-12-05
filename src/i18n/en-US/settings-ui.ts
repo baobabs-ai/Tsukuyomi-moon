@@ -43,6 +43,10 @@ export default {
         promptRequired: 'A prompt or message list is required',
         unsupportedProvider: 'Unsupported AI provider: {provider}',
         modelListFailed: 'Fetching the model list failed: {status} {detail}',
+        insufficientCredits:
+          'Not enough managed AI credits to run this request. Add credits or switch to BYOK.',
+        accountFrozen:
+          'Managed AI access is temporarily paused on this account. Please contact support.',
       },
     },
     embedding: {

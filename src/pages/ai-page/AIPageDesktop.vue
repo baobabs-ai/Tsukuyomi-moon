@@ -12,6 +12,8 @@ import InputGroupAddon from 'primevue/inputgroupaddon';
 import ProgressSpinner from 'primevue/progressspinner';
 import PageHeader from 'src/components/layout/PageHeader.vue';
 import DesktopWorkbenchSurface from 'src/components/desktop/DesktopWorkbenchSurface.vue';
+import AIEmptyModelsState from 'src/components/ai/AIEmptyModelsState.vue';
+import type { AIModel } from 'src/services/ai/types/ai-model';
 import { injectAIPage } from 'src/composables/ai-page/useAIPage';
 const { t } = useI18n();
 
@@ -31,6 +33,10 @@ const filteredProviderGroups = computed(() =>
 const badgeValue = (model: { enabled: boolean }) =>
   model.enabled ? t('aiUi.enabled') : t('aiUi.disabled');
 const badgeSeverity = (model: { enabled: boolean }) => (model.enabled ? 'success' : 'secondary');
+const displayTemperature = (model: AIModel) =>
+  model.temperatureEnabled === false ? t('aiUi.temperatureOff') : model.temperature;
+const displayApiKey = (model: AIModel) =>
+  ctx.isManagedModel(model) ? t('aiUi.managedNoKeyNeeded') : ctx.formatApiKey(model.apiKey);
 const emptyModelsText = computed(() =>
   ctx.searchQuery.value ? t('aiUi.noMatches') : t('aiUi.noModels'),
 );
@@ -61,6 +67,14 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
             />
           </InputGroupAddon>
         </InputGroup>
+        <Button
+          v-if="ctx.canAddManagedModel.value"
+          :label="t('aiUi.addManagedModel')"
+          icon="pi pi-sparkles"
+          severity="secondary"
+          outlined
+          @click="ctx.addManagedModel"
+        />
         <Button
           :label="t('aiUi.addModel')"
           icon="pi pi-plus"
@@ -101,17 +115,14 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
           class="ai-data-view"
         >
           <template #empty>
-            <div class="ai-empty-state">
-              <i class="pi pi-sparkles text-4xl text-moon/50 mb-4" />
-              <p class="text-moon/70">{{ emptyModelsText }}</p>
-              <Button
-                v-if="hasNoSearch"
-                :label="t('aiUi.firstModel')"
-                icon="pi pi-plus"
-                class="p-button-primary mt-4"
-                @click="ctx.addModel"
-              />
-            </div>
+            <AIEmptyModelsState
+              :message="emptyModelsText"
+              :show-actions="hasNoSearch"
+              :can-add-managed="ctx.canAddManagedModel.value"
+              variant="desktop"
+              @add-managed="ctx.addManagedModel"
+              @add-first="ctx.addModel"
+            />
           </template>
 
           <template #list="slotProps">
@@ -151,6 +162,11 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
                       <div class="ai-model-copy">
                         <div class="ai-model-name-row">
                           <h3 class="ai-model-name">{{ model.name }}</h3>
+                          <Tag
+                            v-if="ctx.isManagedModel(model)"
+                            :value="t('aiUi.managedCreditsBadge')"
+                            severity="info"
+                          />
                           <Tag :value="badgeValue(model)" :severity="badgeSeverity(model)" />
                         </div>
                         <p class="ai-model-subtitle">
@@ -182,11 +198,7 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
                     <div class="ai-model-meta-grid">
                       <div class="ai-model-meta-item">
                         <span>{{ t('aiUi.temperature') }}</span>
-                        <strong>{{
-                          model.temperatureEnabled === false
-                            ? t('aiUi.temperatureOff')
-                            : model.temperature
-                        }}</strong>
+                        <strong>{{ displayTemperature(model) }}</strong>
                       </div>
                       <div class="ai-model-meta-item">
                         <span>{{ t('aiUi.contextWindow') }}</span>
@@ -198,7 +210,7 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
                       </div>
                       <div class="ai-model-meta-item">
                         <span>API Key</span>
-                        <strong class="ai-model-mono">{{ ctx.formatApiKey(model.apiKey) }}</strong>
+                        <strong class="ai-model-mono">{{ displayApiKey(model) }}</strong>
                       </div>
                       <div class="ai-model-meta-item ai-model-meta-item--full">
                         <span>{{ t('aiUi.baseUrl') }}</span>

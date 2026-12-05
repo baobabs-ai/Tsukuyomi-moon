@@ -53,7 +53,7 @@ describe('AuthService & useAuthStore', () => {
       available: false,
       authenticated: false,
       user: null,
-      providers: { google: false },
+      providers: { google: false, turnstileSiteKey: null },
     });
 
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('offline'));
@@ -135,18 +135,16 @@ describe('AuthService & useAuthStore', () => {
     expect(settingsStore.cloudSync.syncParams.userId).toBe(bob.id);
 
     // 3. Delete cloud library resets sync cursor
-    fetchSpy
-      .mockResolvedValueOnce(jsonRes({ ok: true }))
-      .mockResolvedValueOnce(
-        jsonRes({
-          hasData: false,
-          entryCount: 0,
-          totalBytes: 0,
-          quotaBytes: 250 * 1024 * 1024,
-          updatedAt: null,
-          etag: '',
-        }),
-      );
+    fetchSpy.mockResolvedValueOnce(jsonRes({ ok: true })).mockResolvedValueOnce(
+      jsonRes({
+        hasData: false,
+        entryCount: 0,
+        totalBytes: 0,
+        quotaBytes: 250 * 1024 * 1024,
+        updatedAt: null,
+        etag: '',
+      }),
+    );
     expect(await authStore.deleteCloudLibrary()).toBe(true);
     expect(settingsStore.cloudSync.lastRemoteETag).toBe('');
 
@@ -323,9 +321,7 @@ describe('CloudSyncService & useSyncExecutor (SyncType.Cloud)', () => {
     // 1. GET /api/sync/manifest -> empty initial remote
     // 2. PUT /api/sync/commit -> commits local library
     fetchSpy
-      .mockResolvedValueOnce(
-        jsonRes({ exists: false, manifest: null, etag: '', updatedAt: '' }),
-      )
+      .mockResolvedValueOnce(jsonRes({ exists: false, manifest: null, etag: '', updatedAt: '' }))
       .mockResolvedValueOnce(
         jsonRes({
           ok: true,

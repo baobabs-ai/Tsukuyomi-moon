@@ -11,10 +11,16 @@ import {
 import { useBooksStore } from 'src/stores/books';
 import { useSettingsStore } from 'src/stores/settings';
 import { useAIModelsStore } from 'src/stores/ai-models';
+import { useCoverHistoryStore } from 'src/stores/cover-history';
 import { useSyncExecutor } from 'src/composables/useSyncExecutor';
 import { SyncType, type SyncConfig } from 'src/models/sync';
 import { MANIFEST_SCHEMA_VERSION, type GistManifest } from 'src/models/manifest';
-import { createDefaultCloudSyncConfig } from 'src/services/sync-config-persistence';
+import {
+  createDefaultCloudSyncConfig,
+  createDefaultGistSyncConfig,
+} from 'src/services/sync-config-persistence';
+import { GistSyncService } from 'src/services/gist-sync-service';
+import { buildLocalManifest } from 'src/services/sync-manifest-builder';
 import { compressSyncJson, parseStoredSyncJson } from 'src/services/sync-entry-codec';
 import { canonicalStringify } from 'src/utils/canonical-json';
 import { hashJson } from 'src/utils/content-hash';
@@ -124,7 +130,9 @@ function createFakeCloud() {
     if (url.startsWith('/api/sync/batch-get')) {
       const { keys } = JSON.parse(body) as { keys: string[] };
       return Promise.resolve(
-        jsonRes({ entries: Object.fromEntries(keys.map((k) => [k, state.entries.get(k) ?? null])) }),
+        jsonRes({
+          entries: Object.fromEntries(keys.map((k) => [k, state.entries.get(k) ?? null])),
+        }),
       );
     }
     if (url.startsWith('/api/sync/entries/')) {
@@ -138,7 +146,8 @@ function createFakeCloud() {
         entries?: Record<string, string>;
       };
       state.commits += 1;
-      for (const [key, value] of Object.entries(parsed.entries ?? {})) state.entries.set(key, value);
+      for (const [key, value] of Object.entries(parsed.entries ?? {}))
+        state.entries.set(key, value);
       state.manifest = parsed.manifest;
       state.etag = `"etag-${state.commits}"`;
       return Promise.resolve(
@@ -499,5 +508,217 @@ describe('Sign-out, saved Cloud Sync choice, delete-library and local wipe', () 
     expect(stripped.novels[1]?.cover?.url).toBe(smallBase64);
     expect(stripped.novels[2]?.cover?.url).toBe(httpsCover);
     expect(stripped.coverHistory.map((item) => item.id)).toEqual(['c-small', 'c-https']);
+  });
+
+  it('round-trips Cloud Sync upload -> download hash verification cleanly when books and coverHistory contain >64 KiB inline base64 covers', async () => {
+    const hugeBase64 = `data:image/png;base64,${'B'.repeat(MAX_CLOUD_INLINE_COVER_BYTES + 256)}`;
+    const httpsCover = 'https://cdn.example.com/kept.jpg';
+    const { settingsStore } = await seedCredentials();
+    const booksStore = useBooksStore();
+    const coverHistoryStore = useCoverHistoryStore();
+
+    await booksStore.addBook({
+      ...makeNovel('book-huge-cover', 'Huge Cover Novel'),
+      cover: { url: hugeBase64 },
+    });
+    await coverHistoryStore.upsertCovers([
+      { id: 'c-huge', url: hugeBase64, addedAt: new Date(1_700_000_000_000) },
+      { id: 'c-https', url: httpsCover, addedAt: new Date(1_700_000_000_000) },
+    ]);
+
+    const cloud = createFakeCloud();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(cloud.handler);
+
+    // 1. Upload via useSyncExecutor (which passes preparedManifest into CloudSyncService.uploadIncremental)
+    const first = await runSync();
+    expect(first.onError).not.toHaveBeenCalled();
+    expect(first.result.success).toBe(true);
+    expect(cloud.state.commits).toBe(1);
+
+    // Uploaded blobs must NOT contain the >64 KiB inline cover
+    const stored = (await decodedUploads(cloud.state)).join('\n');
+    expect(stored).not.toContain(hugeBase64);
+    expect(stored).toContain(httpsCover);
+
+    // 2. Second device downloads from cloud — manifest hashes MUST match uploaded stripped blobs!
+    const device2Config: SyncConfig = {
+      ...createDefaultCloudSyncConfig(),
+      enabled: true,
+      syncParams: { userId: alice.id, email: alice.email },
+    };
+    const downloaded = await new CloudSyncService().downloadWithManifest(device2Config);
+    expect(downloaded.skipped).toBe(false);
+    if (downloaded.skipped) return;
+    expect(downloaded.failedEntryKeys).toEqual([]);
+    const novelEntry = downloaded.changedEntries['novel:book-huge-cover'];
+    expect(novelEntry?.kind).toBe('novel');
+    if (novelEntry?.kind === 'novel') {
+      expect(novelEntry.value.cover).toBeUndefined();
+    }
+    const coverEntry = downloaded.changedEntries['cover-history'];
+    expect(coverEntry?.kind).toBe('cover-history');
+    if (coverEntry?.kind === 'cover-history') {
+      expect(coverEntry.value.map((c) => c.id)).toEqual(['c-https']);
+    }
+
+    // 3. Device 1 keeps its local cover intact and does not re-upload on a second sync
+    expect(booksStore.books[0]?.cover?.url).toBe(hugeBase64);
+    expect(coverHistoryStore.covers.some((c) => c.id === 'c-huge')).toBe(true);
+    expect(settingsStore.cloudSync.knownRemoteHashes?.['novel:book-huge-cover']).toBe(
+      cloud.state.manifest?.entries['novel:book-huge-cover']?.hash,
+    );
+
+    const second = await runSync();
+    expect(second.result.success).toBe(true);
+    expect(cloud.state.commits).toBe(1);
+  });
+
+  it('recomputes matching manifest hashes in CloudSyncService.uploadIncremental even when caller passes an unstripped preparedManifest', async () => {
+    const hugeBase64 = `data:image/png;base64,${'C'.repeat(MAX_CLOUD_INLINE_COVER_BYTES + 256)}`;
+    const settingsStore = useSettingsStore();
+    await settingsStore.loadSettings();
+    const rawPayload = {
+      appSettings: settingsStore.settings,
+      aiModels: [makeModel()],
+      coverHistory: [{ id: 'c-huge', url: hugeBase64, addedAt: new Date(1_700_000_000_000) }],
+      novels: [{ ...makeNovel('book-unstripped', 'Unstripped'), cover: { url: hugeBase64 } }],
+      memoriesByBook: {},
+    };
+    const unstrippedManifest = await buildLocalManifest(rawPayload);
+
+    const cloud = createFakeCloud();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(cloud.handler);
+
+    const config: SyncConfig = {
+      ...createDefaultCloudSyncConfig(),
+      enabled: true,
+      syncParams: { userId: alice.id, email: alice.email },
+    };
+    const uploaded = await new CloudSyncService().uploadIncremental(config, rawPayload, undefined, {
+      preparedManifest: unstrippedManifest,
+    });
+    expect(uploaded.success).toBe(true);
+
+    const downloaded = await new CloudSyncService().downloadWithManifest({
+      ...createDefaultCloudSyncConfig(),
+      enabled: true,
+      syncParams: { userId: alice.id, email: alice.email },
+    });
+    expect(downloaded.skipped).toBe(false);
+    if (downloaded.skipped) return;
+    expect(downloaded.failedEntryKeys).toEqual([]);
+  });
+
+  it('keeps Cloud Sync checkpoint, ETag, hashes, tombstones, and lastSyncTime intact when running a manual GitHub Gist sync', async () => {
+    const settingsStore = useSettingsStore();
+    await settingsStore.loadSettings();
+    await settingsStore.updateCloudSync({
+      enabled: true,
+      syncParams: { userId: alice.id, email: alice.email },
+      lastRemoteETag: '"cloud-etag-1"',
+      lastSyncTime: 1_700_000_111_000,
+      knownRemoteHashes: { settings: 'cloud-settings-hash' },
+      knownRemoteEntries: { settings: { hash: 'cloud-settings-hash' } },
+      knownRemoteTombstones: { 'novel:cloud-deleted': '2026-12-01T00:00:00.000Z' },
+      knownRemoteSchemaVersion: MANIFEST_SCHEMA_VERSION,
+      localSyncCheckpoint: {
+        version: 1,
+        fingerprint: 'cloud-fp',
+        hashes: { settings: 'cloud-settings-hash' },
+      },
+    });
+    await settingsStore.updateGistSync({
+      enabled: true,
+      syncParams: { gistId: 'gist-123', username: 'alice' },
+      secret: 'ghp_test',
+      lastRemoteETag: '"gist-etag-0"',
+      lastSyncTime: 1_700_000_000_000,
+      knownRemoteHashes: {},
+    });
+
+    const gistManifest: GistManifest = {
+      schemaVersion: MANIFEST_SCHEMA_VERSION,
+      updatedAt: '2026-12-02T00:00:00.000Z',
+      entries: {
+        settings: { hash: 'gist-settings-hash', lastEdited: '2026-12-02T00:00:00.000Z' },
+      },
+      tombstones: {
+        'novel:gist-deleted': { deletedAt: '2026-12-02T00:00:00.000Z' },
+      },
+    };
+
+    vi.spyOn(GistSyncService.prototype, 'downloadFromGistWithManifest').mockResolvedValue({
+      success: true,
+      skipped: false,
+      remoteETag: '"gist-etag-1"',
+      remoteUpdatedAt: '2026-12-02T00:00:00.000Z',
+      manifest: gistManifest,
+      changedEntries: {},
+      failedEntryKeys: [],
+      deletedEntries: [],
+      remoteTombstones: { 'novel:gist-deleted': '2026-12-02T00:00:00.000Z' },
+      remoteEntryKeys: ['settings'],
+      remoteFilesSnapshot: {},
+    });
+    vi.spyOn(GistSyncService.prototype, 'verifyRemoteUnchanged').mockResolvedValue({
+      status: 'unchanged',
+      etag: '"gist-etag-1"',
+    });
+    vi.spyOn(GistSyncService.prototype, 'uploadToGistIncremental').mockResolvedValue({
+      success: true,
+      gistId: 'gist-123',
+      remoteETag: '"gist-etag-2"',
+      remoteUpdatedAt: '2026-12-02T01:00:00.000Z',
+      manifest: {
+        ...gistManifest,
+        entries: {
+          settings: { hash: 'gist-settings-hash-2', lastEdited: '2026-12-02T01:00:00.000Z' },
+        },
+      },
+      uploadedEntries: ['settings'],
+      deletedEntries: [],
+    });
+
+    const manualGistOverride: SyncConfig = {
+      ...createDefaultGistSyncConfig(),
+      enabled: true,
+      syncType: SyncType.Gist,
+      syncParams: { gistId: 'gist-123', username: 'alice' },
+      secret: 'ghp_test',
+    };
+
+    const onError = vi.fn();
+    const { executeSync } = useSyncExecutor();
+    const res = await executeSync({
+      messagePrefix: '',
+      isManualRetrieval: true,
+      onError,
+      onSuccess: vi.fn(),
+      configOverride: manualGistOverride,
+    });
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(res.success).toBe(true);
+
+    // Gist state updated
+    expect(settingsStore.gistSync.lastRemoteETag).toBe('"gist-etag-2"');
+    expect(settingsStore.gistSync.knownRemoteHashes).toEqual({
+      settings: 'gist-settings-hash-2',
+    });
+    expect(settingsStore.gistSync.knownRemoteTombstones).toEqual({
+      'novel:gist-deleted': '2026-12-02T00:00:00.000Z',
+    });
+    expect(settingsStore.gistSync.lastSyncTime).toBeGreaterThan(1_700_000_000_000);
+
+    // Cloud state MUST be completely untouched!
+    expect(settingsStore.cloudSync.lastRemoteETag).toBe('"cloud-etag-1"');
+    expect(settingsStore.cloudSync.lastSyncTime).toBe(1_700_000_111_000);
+    expect(settingsStore.cloudSync.knownRemoteHashes).toEqual({
+      settings: 'cloud-settings-hash',
+    });
+    expect(settingsStore.cloudSync.knownRemoteTombstones).toEqual({
+      'novel:cloud-deleted': '2026-12-01T00:00:00.000Z',
+    });
+    expect(settingsStore.cloudSync.localSyncCheckpoint?.fingerprint).toBe('cloud-fp');
   });
 });

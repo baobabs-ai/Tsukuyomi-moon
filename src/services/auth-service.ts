@@ -1,3 +1,5 @@
+import { parseJsonResponseSafe } from 'src/utils/http-json';
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -9,6 +11,7 @@ export interface AuthUser {
 
 export interface AuthProviders {
   google: boolean;
+  turnstileSiteKey?: string | null;
 }
 
 export interface AuthSessionResponse {
@@ -22,6 +25,7 @@ export interface AuthMutationResult {
   ok: boolean;
   user?: AuthUser;
   providers?: AuthProviders;
+  trialGranted?: boolean;
   error?: string;
   code?: string;
 }
@@ -31,14 +35,11 @@ interface RawAuthError {
   code?: string;
 }
 
-async function parseJsonSafe<T>(response: Response): Promise<T | null> {
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('application/json')) return null;
-  try {
-    return (await response.json()) as T;
-  } catch {
-    return null;
-  }
+function normalizeProviders(raw?: AuthProviders): AuthProviders {
+  return {
+    google: Boolean(raw?.google),
+    turnstileSiteKey: typeof raw?.turnstileSiteKey === 'string' ? raw.turnstileSiteKey : null,
+  };
 }
 
 export class AuthService {
@@ -54,10 +55,10 @@ export class AuthService {
           available: false,
           authenticated: false,
           user: null,
-          providers: { google: false },
+          providers: { google: false, turnstileSiteKey: null },
         };
       }
-      const data = await parseJsonSafe<{
+      const data = await parseJsonResponseSafe<{
         authenticated?: boolean;
         user?: AuthUser | null;
         providers?: AuthProviders;
@@ -67,21 +68,21 @@ export class AuthService {
           available: false,
           authenticated: false,
           user: null,
-          providers: { google: false },
+          providers: { google: false, turnstileSiteKey: null },
         };
       }
       return {
         available: true,
         authenticated: data.authenticated,
         user: data.user ?? null,
-        providers: data.providers ?? { google: false },
+        providers: normalizeProviders(data.providers),
       };
     } catch {
       return {
         available: false,
         authenticated: false,
         user: null,
-        providers: { google: false },
+        providers: { google: false, turnstileSiteKey: null },
       };
     }
   }
@@ -90,6 +91,8 @@ export class AuthService {
     email: string;
     password: string;
     displayName?: string;
+    turnstileToken?: string;
+    referralCode?: string;
   }): Promise<AuthMutationResult> {
     return this.postAuth('/api/auth/register', input);
   }
@@ -110,7 +113,11 @@ export class AuthService {
     }
   }
 
-  static getGoogleAuthUrl(): string {
+  static getGoogleAuthUrl(referralCode?: string | null): string {
+    const trimmed = referralCode?.trim();
+    if (trimmed) {
+      return `/api/auth/google?ref=${encodeURIComponent(trimmed)}`;
+    }
     return '/api/auth/google';
   }
 
@@ -128,8 +135,8 @@ export class AuthService {
         },
         body: JSON.stringify(payload),
       });
-      const data = await parseJsonSafe<
-        { user?: AuthUser; providers?: AuthProviders } & RawAuthError
+      const data = await parseJsonResponseSafe<
+        { user?: AuthUser; providers?: AuthProviders; trialGranted?: boolean } & RawAuthError
       >(response);
       if (!response.ok || !data?.user) {
         return {
@@ -141,7 +148,8 @@ export class AuthService {
       return {
         ok: true,
         user: data.user,
-        ...(data.providers ? { providers: data.providers } : {}),
+        ...(data.providers ? { providers: normalizeProviders(data.providers) } : {}),
+        ...(typeof data.trialGranted === 'boolean' ? { trialGranted: data.trialGranted } : {}),
       };
     } catch (error) {
       return {

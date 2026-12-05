@@ -248,6 +248,7 @@ function createBookDetailsPageContext() {
 
   // 书籍编辑对话框状态
   const showBookDialog = ref(false);
+  const showPublishDialog = ref(false);
 
   // 设置菜单状态
   const selectedSettingMenu = ref<SettingMenu | null>(null);
@@ -742,6 +743,10 @@ function createBookDetailsPageContext() {
     } finally {
       isMovingChapter.value = false;
     }
+  };
+
+  const openPublishDialog = () => {
+    showPublishDialog.value = true;
   };
 
   const openBookDialog = () => {
@@ -2307,8 +2312,10 @@ function createBookDetailsPageContext() {
     isDeletingChapter,
     // book / scraper dialog
     showBookDialog,
+    showPublishDialog,
     isSavingBook,
     openBookDialog,
+    openPublishDialog,
     handleBookSave,
     getCoverUrl,
     // settings navigation

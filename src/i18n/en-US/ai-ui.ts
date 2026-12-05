@@ -57,9 +57,14 @@ export default {
     byokHint:
       'Use your own API key. Keys are stored on this device and uploaded with models when Gist sync is enabled.',
     byokIndexed:
-      'BYOK · Keys are stored in this device’s IndexedDB and uploaded with models when Gist sync is enabled.',
-    byokLocal: 'BYOK · Keys stored in this device’s IndexedDB',
+      "BYOK · Keys are stored in this device's IndexedDB and uploaded with models when Gist sync is enabled.",
+    byokLocal: "BYOK · Keys stored in this device's IndexedDB",
     byokSync: 'Uploaded with models when Gist sync is enabled',
+    addManagedModel: 'Add Salted Fish Managed',
+    managedCreditsBadge: 'Managed Credits',
+    managedNoKeyNeeded: 'Managed · no API key required',
+    managedAdded: 'Added "{name}" (uses your managed credits)',
+    managedAlreadyExists: 'A Salted Fish Managed model is already configured',
     copy: 'Duplicate',
     edit: 'Edit',
     delete: 'Delete',

@@ -1,171 +1,3 @@
-<script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
-import { useI18n } from 'vue-i18n';
-import Dialog from 'primevue/dialog';
-import Button from 'primevue/button';
-import InputText from 'primevue/inputtext';
-import Password from 'primevue/password';
-import Message from 'primevue/message';
-import CloudStorageBar from 'src/components/auth/CloudStorageBar.vue';
-import { useAuthStore } from 'src/stores/auth';
-import { useSettingsStore } from 'src/stores/settings';
-import { useGistSync } from 'src/composables/useGistUploadWithConflictCheck';
-import { useSyncPendingChanges } from 'src/composables/useSyncPendingChanges';
-import { useToastWithHistory } from 'src/composables/useToastHistory';
-import { AuthService } from 'src/services/auth-service';
-
-const { t } = useI18n();
-const router = useRouter();
-const authStore = useAuthStore();
-const settingsStore = useSettingsStore();
-const toast = useToastWithHistory();
-const { sync, syncWithResult } = useGistSync();
-const { pendingCount, hasPendingChanges } = useSyncPendingChanges();
-
-const email = ref('');
-const password = ref('');
-const displayName = ref('');
-const errorMessage = ref('');
-const submitting = ref(false);
-const confirmingSignOut = ref(false);
-
-const visible = computed({
-  get: () => authStore.dialogVisible,
-  set: (value: boolean) => {
-    if (!value) authStore.closeDialog();
-  },
-});
-
-const isAccountMode = computed(() => authStore.isAuthenticated);
-const isRegisterMode = computed(() => !isAccountMode.value && authStore.dialogMode === 'register');
-
-const dialogHeader = computed(() => {
-  if (isAccountMode.value) return t('authUi.accountTitle');
-  return isRegisterMode.value ? t('authUi.registerTitle') : t('authUi.signInTitle');
-});
-
-watch(visible, (open) => {
-  if (open) {
-    errorMessage.value = '';
-    confirmingSignOut.value = false;
-  }
-});
-
-const toggleAuthMode = () => {
-  errorMessage.value = '';
-  authStore.dialogMode = isRegisterMode.value ? 'login' : 'register';
-};
-
-const validateForm = (): boolean => {
-  const trimmed = email.value.trim();
-  if (!trimmed || !trimmed.includes('@')) {
-    errorMessage.value = t('authUi.errors.invalidEmail');
-    return false;
-  }
-  if (password.value.length < 8) {
-    errorMessage.value = t('authUi.errors.passwordTooShort');
-    return false;
-  }
-  return true;
-};
-
-const handleSubmit = async () => {
-  errorMessage.value = '';
-  if (!validateForm()) return;
-
-  submitting.value = true;
-  try {
-    const result = isRegisterMode.value
-      ? await authStore.register({
-          email: email.value.trim(),
-          password: password.value,
-          ...(displayName.value.trim() ? { displayName: displayName.value.trim() } : {}),
-        })
-      : await authStore.login({
-          email: email.value.trim(),
-          password: password.value,
-        });
-
-    if (!result.ok) {
-      errorMessage.value =
-        result.code === 'ACCOUNT_DISABLED'
-          ? t('authUi.errors.accountDisabled')
-          : result.error || t('authUi.errors.authFailed');
-      return;
-    }
-    // A different account was previously used on this device: its data was wiped and the
-    // app is reloading into a clean workspace for the new account.
-    if (result.reloading) return;
-
-    password.value = '';
-    const name = authStore.user?.displayName || authStore.user?.email || '';
-    toast.add({
-      severity: 'success',
-      summary: t(isRegisterMode.value ? 'authUi.registeredSummary' : 'authUi.signedInSummary'),
-      detail: t(isRegisterMode.value ? 'authUi.registeredDetail' : 'authUi.signedInDetail', {
-        name,
-      }),
-      life: 4000,
-    });
-    authStore.closeDialog();
-    await sync();
-    void authStore.refreshCloudStatus();
-  } finally {
-    submitting.value = false;
-  }
-};
-
-const handleGoogleSignIn = () => {
-  window.location.href = AuthService.getGoogleAuthUrl();
-};
-
-const handleSyncNow = async () => {
-  await sync();
-  await authStore.refreshCloudStatus();
-};
-
-const openSyncSettings = async () => {
-  authStore.closeDialog();
-  await router.push('/settings?tab=sync');
-};
-
-/**
- * Fail-safe sign-out: local data is only removed after (1) the requested sync actually
- * succeeded and (2) the server confirmed the session was revoked. Otherwise nothing is
- * deleted, the user stays signed in, and the error explains how to retry.
- */
-const executeLogout = async (syncFirst: boolean) => {
-  submitting.value = true;
-  errorMessage.value = '';
-  try {
-    if (syncFirst) {
-      const result = await syncWithResult();
-      if (!result.success) {
-        errorMessage.value = t('authUi.errors.syncBeforeSignOutFailed');
-        return;
-      }
-    }
-    const { ok } = await authStore.logout();
-    if (!ok) {
-      errorMessage.value = t('authUi.errors.signOutFailed');
-      return;
-    }
-    confirmingSignOut.value = false;
-  } finally {
-    submitting.value = false;
-  }
-};
-
-const handleSignOutClick = () => {
-  if (hasPendingChanges.value && !confirmingSignOut.value) {
-    confirmingSignOut.value = true;
-    return;
-  }
-  void executeLogout(false);
-};
-</script>
-
 <template>
   <Dialog
     v-model:visible="visible"
@@ -191,7 +23,7 @@ const handleSignOutClick = () => {
         <span
           class="px-2 py-0.5 text-xs rounded-full bg-primary/20 text-primary-200 border border-primary/30 shrink-0"
         >
-          {{ t('authUi.planFree') }}
+          {{ t(getPlanLabelKey(authStore.user.plan)) }}
         </span>
       </div>
 
@@ -239,6 +71,14 @@ const handleSignOutClick = () => {
             @click="handleSyncNow"
           />
           <Button
+            :label="t('authUi.billing.navLabel')"
+            icon="pi pi-wallet"
+            severity="secondary"
+            outlined
+            size="small"
+            @click="openBilling"
+          />
+          <Button
             :label="t('authUi.openSyncSettings')"
             icon="pi pi-cog"
             severity="secondary"
@@ -264,6 +104,14 @@ const handleSignOutClick = () => {
       <p class="text-xs text-moon/65 m-0">
         {{ isRegisterMode ? t('authUi.registerSubtitle') : t('authUi.signInSubtitle') }}
       </p>
+
+      <div
+        v-if="isRegisterMode"
+        class="flex items-start gap-2 rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-100"
+      >
+        <i class="pi pi-sparkles mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
+        <span>{{ t('authUi.starterTrialNote') }}</span>
+      </div>
 
       <Message v-if="errorMessage" severity="error" :closable="false">
         {{ errorMessage }}
@@ -332,6 +180,10 @@ const handleSignOutClick = () => {
         />
       </div>
 
+      <div v-if="shouldShowTurnstile" class="flex justify-center pt-1">
+        <div ref="turnstileContainer" />
+      </div>
+
       <Button
         type="submit"
         :label="isRegisterMode ? t('authUi.registerAction') : t('authUi.signInAction')"
@@ -351,3 +203,265 @@ const handleSignOutClick = () => {
     </form>
   </Dialog>
 </template>
+
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import Dialog from 'primevue/dialog';
+import Button from 'primevue/button';
+import InputText from 'primevue/inputtext';
+import Password from 'primevue/password';
+import Message from 'primevue/message';
+import CloudStorageBar from 'src/components/auth/CloudStorageBar.vue';
+import { useAIModelsStore } from 'src/stores/ai-models';
+import { useAuthStore } from 'src/stores/auth';
+import { useCreditsStore } from 'src/stores/credits';
+import { useSettingsStore } from 'src/stores/settings';
+import { useGistSync } from 'src/composables/useGistUploadWithConflictCheck';
+import { useSyncPendingChanges } from 'src/composables/useSyncPendingChanges';
+import { useToastWithHistory } from 'src/composables/useToastHistory';
+import { AuthService } from 'src/services/auth-service';
+import { ensureDefaultManagedModelSeeded } from 'src/services/managed-ai-preset';
+import { getPlanLabelKey } from 'src/utils/plan-label';
+import { clearStoredReferralCode, getStoredReferralCode } from 'src/utils/referral';
+import {
+  removeTurnstileWidget,
+  renderTurnstileWidget,
+  resetTurnstileWidget,
+} from 'src/utils/turnstile';
+
+const { t } = useI18n();
+const router = useRouter();
+const authStore = useAuthStore();
+const aiModelsStore = useAIModelsStore();
+const creditsStore = useCreditsStore();
+const settingsStore = useSettingsStore();
+const toast = useToastWithHistory();
+const { sync, syncWithResult } = useGistSync();
+const { pendingCount, hasPendingChanges } = useSyncPendingChanges();
+
+const email = ref('');
+const password = ref('');
+const displayName = ref('');
+const errorMessage = ref('');
+const submitting = ref(false);
+const confirmingSignOut = ref(false);
+
+const turnstileContainer = ref<HTMLElement | null>(null);
+const turnstileToken = ref('');
+const turnstileWidgetId = ref<string | null>(null);
+let turnstileRenderSeq = 0;
+
+const visible = computed({
+  get: () => authStore.dialogVisible,
+  set: (value: boolean) => {
+    if (!value) authStore.closeDialog();
+  },
+});
+
+const isAccountMode = computed(() => authStore.isAuthenticated);
+const isRegisterMode = computed(() => !isAccountMode.value && authStore.dialogMode === 'register');
+const turnstileSiteKey = computed(() => authStore.providers.turnstileSiteKey ?? null);
+const shouldShowTurnstile = computed(
+  () => visible.value && isRegisterMode.value && Boolean(turnstileSiteKey.value),
+);
+
+const dialogHeader = computed(() => {
+  if (isAccountMode.value) return t('authUi.accountTitle');
+  return isRegisterMode.value ? t('authUi.registerTitle') : t('authUi.signInTitle');
+});
+
+const cleanupTurnstile = () => {
+  turnstileRenderSeq += 1;
+  removeTurnstileWidget(turnstileWidgetId.value);
+  turnstileWidgetId.value = null;
+  turnstileToken.value = '';
+};
+
+const mountTurnstileIfNeeded = async () => {
+  cleanupTurnstile();
+  if (!shouldShowTurnstile.value || !turnstileSiteKey.value) return;
+  const seq = turnstileRenderSeq;
+  await nextTick();
+  if (seq !== turnstileRenderSeq || !turnstileContainer.value) return;
+  const widgetId = await renderTurnstileWidget(turnstileContainer.value, turnstileSiteKey.value, {
+    onSuccess: (token) => {
+      turnstileToken.value = token;
+    },
+    onExpired: () => {
+      turnstileToken.value = '';
+    },
+    onError: () => {
+      turnstileToken.value = '';
+    },
+  });
+  if (seq !== turnstileRenderSeq) {
+    removeTurnstileWidget(widgetId);
+    return;
+  }
+  turnstileWidgetId.value = widgetId;
+};
+
+watch(visible, (open) => {
+  if (open) {
+    errorMessage.value = '';
+    confirmingSignOut.value = false;
+  }
+});
+
+watch(
+  [shouldShowTurnstile, turnstileSiteKey, turnstileContainer],
+  ([show, siteKey, el]) => {
+    if (!show || !siteKey) {
+      cleanupTurnstile();
+      return;
+    }
+    if (!el || turnstileWidgetId.value) return;
+    void mountTurnstileIfNeeded();
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(cleanupTurnstile);
+
+const toggleAuthMode = () => {
+  errorMessage.value = '';
+  authStore.dialogMode = isRegisterMode.value ? 'login' : 'register';
+};
+
+const validateForm = (): boolean => {
+  const trimmed = email.value.trim();
+  if (!trimmed || !trimmed.includes('@')) {
+    errorMessage.value = t('authUi.errors.invalidEmail');
+    return false;
+  }
+  if (password.value.length < 8) {
+    errorMessage.value = t('authUi.errors.passwordTooShort');
+    return false;
+  }
+  if (shouldShowTurnstile.value && !turnstileToken.value) {
+    errorMessage.value = t('authUi.errors.turnstileRequired');
+    return false;
+  }
+  return true;
+};
+
+const resolveAuthErrorMessage = (code?: string, fallback?: string): string => {
+  if (code === 'ACCOUNT_DISABLED') return t('authUi.errors.accountDisabled');
+  if (code === 'TURNSTILE_FAILED') return t('authUi.errors.turnstileFailed');
+  return fallback || t('authUi.errors.authFailed');
+};
+
+const handleSubmit = async () => {
+  errorMessage.value = '';
+  if (!validateForm()) return;
+
+  const registerMode = isRegisterMode.value;
+  submitting.value = true;
+  try {
+    const referralCode = registerMode ? getStoredReferralCode() : null;
+    const result = registerMode
+      ? await authStore.register({
+          email: email.value.trim(),
+          password: password.value,
+          ...(displayName.value.trim() ? { displayName: displayName.value.trim() } : {}),
+          ...(turnstileToken.value ? { turnstileToken: turnstileToken.value } : {}),
+          ...(referralCode ? { referralCode } : {}),
+        })
+      : await authStore.login({
+          email: email.value.trim(),
+          password: password.value,
+        });
+
+    if (!result.ok) {
+      errorMessage.value = resolveAuthErrorMessage(result.code, result.error);
+      if (registerMode && turnstileWidgetId.value) {
+        turnstileToken.value = '';
+        resetTurnstileWidget(turnstileWidgetId.value);
+      }
+      return;
+    }
+    if (registerMode) {
+      clearStoredReferralCode();
+    }
+    // A different account was previously used on this device: its data was wiped and the
+    // app is reloading into a clean workspace for the new account.
+    if (result.reloading) return;
+
+    password.value = '';
+    const name = authStore.user?.displayName || authStore.user?.email || '';
+    toast.add({
+      severity: 'success',
+      summary: t(registerMode ? 'authUi.registeredSummary' : 'authUi.signedInSummary'),
+      detail: t(registerMode ? 'authUi.registeredDetail' : 'authUi.signedInDetail', {
+        name,
+      }),
+      life: 4000,
+    });
+    authStore.closeDialog();
+    await sync();
+    void authStore.refreshCloudStatus();
+    const snapshot = await creditsStore.refreshBalance();
+    if (snapshot) {
+      await ensureDefaultManagedModelSeeded(aiModelsStore, snapshot.availableForStarterModelsMicro);
+    }
+  } finally {
+    submitting.value = false;
+  }
+};
+
+const handleGoogleSignIn = () => {
+  window.location.href = AuthService.getGoogleAuthUrl(getStoredReferralCode());
+};
+
+const handleSyncNow = async () => {
+  await sync();
+  await authStore.refreshCloudStatus();
+};
+
+const openBilling = async () => {
+  authStore.closeDialog();
+  await router.push('/billing');
+};
+
+const openSyncSettings = async () => {
+  authStore.closeDialog();
+  await router.push('/settings?tab=sync');
+};
+
+/**
+ * Fail-safe sign-out: local data is only removed after (1) the requested sync actually
+ * succeeded and (2) the server confirmed the session was revoked. Otherwise nothing is
+ * deleted, the user stays signed in, and the error explains how to retry.
+ */
+const executeLogout = async (syncFirst: boolean) => {
+  submitting.value = true;
+  errorMessage.value = '';
+  try {
+    if (syncFirst) {
+      const result = await syncWithResult();
+      if (!result.success) {
+        errorMessage.value = t('authUi.errors.syncBeforeSignOutFailed');
+        return;
+      }
+    }
+    const { ok } = await authStore.logout();
+    if (!ok) {
+      errorMessage.value = t('authUi.errors.signOutFailed');
+      return;
+    }
+    confirmingSignOut.value = false;
+  } finally {
+    submitting.value = false;
+  }
+};
+
+const handleSignOutClick = () => {
+  if (hasPendingChanges.value && !confirmingSignOut.value) {
+    confirmingSignOut.value = true;
+    return;
+  }
+  void executeLogout(false);
+};
+</script>

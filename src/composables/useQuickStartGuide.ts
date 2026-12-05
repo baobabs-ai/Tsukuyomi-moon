@@ -4,6 +4,7 @@ import { useSettingsStore } from 'src/stores/settings';
 export function useQuickStartGuide() {
   const settingsStore = useSettingsStore();
   const quickStartGuideVisible = ref(false);
+  const dismissedInSession = ref(false);
   const isPersistingDismiss = ref(false);
 
   watch(
@@ -12,19 +13,18 @@ export function useQuickStartGuide() {
       if (!isLoaded) {
         return;
       }
-      quickStartGuideVisible.value = !quickStartDismissed;
+      quickStartGuideVisible.value = !quickStartDismissed && !dismissedInSession.value;
     },
     { immediate: true },
   );
 
   const dismissQuickStartGuide = async (): Promise<void> => {
-    if (isPersistingDismiss.value) {
-      return;
-    }
-
+    // Immediately mark dismissed for this session so clicking Close (X) always closes the dialog
+    // even if a concurrent settings reload or IDB persistence error occurs.
+    dismissedInSession.value = true;
     quickStartGuideVisible.value = false;
 
-    if (settingsStore.settings.quickStartDismissed) {
+    if (isPersistingDismiss.value || settingsStore.settings.quickStartDismissed) {
       return;
     }
 

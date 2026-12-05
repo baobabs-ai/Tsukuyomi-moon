@@ -1,16 +1,38 @@
 import { handleAdminRoute } from './admin';
 import { authenticateRequest, handleAuthRoute } from './auth';
+import { handleBillingRoute } from './billing';
+import { handleStripeWebhook } from './billing-webhooks';
 import { assertSameOrigin, errorResponse, jsonResponse } from './http';
 import { runScheduledMaintenance } from './maintenance';
+import { handleManagedAiRoute } from './openrouter-proxy';
 import { handleScraperProxyRoute } from './scraper-proxy';
 import { handleSyncRoute } from './sync';
-import type { WorkerEnv } from './types';
+import type { WorkerEnv, WorkerExecutionContext } from './types';
 
-async function handleApiRequest(request: Request, url: URL, env: WorkerEnv): Promise<Response> {
+// Export Durable Object class for Cloudflare Workers runtime bindings (`wrangler.jsonc`).
+export { CreditLedger } from './credit-ledger';
+
+const FALLBACK_CTX: WorkerExecutionContext = {
+  waitUntil(promise: Promise<unknown>) {
+    void promise;
+  },
+};
+
+async function handleApiRequest(
+  request: Request,
+  url: URL,
+  env: WorkerEnv,
+  ctx: WorkerExecutionContext,
+): Promise<Response> {
+  // Server-to-server Stripe webhooks carry no browser Origin header and verify via HMAC-SHA256.
+  if (url.pathname === '/api/webhooks/stripe') {
+    return handleStripeWebhook(request, env);
+  }
+
   const csrfError = assertSameOrigin(request);
   if (csrfError) return csrfError;
 
-  const scraperResponse = await handleScraperProxyRoute(request, url);
+  const scraperResponse = await handleScraperProxyRoute(request, url, env);
   if (scraperResponse) return scraperResponse;
 
   if (url.pathname.startsWith('/api/auth/')) {
@@ -27,6 +49,24 @@ async function handleApiRequest(request: Request, url: URL, env: WorkerEnv): Pro
     return syncResponse ?? errorResponse(404, 'NOT_FOUND', 'Sync endpoint not found.');
   }
 
+  if (url.pathname.startsWith('/api/billing/')) {
+    const user = await authenticateRequest(request, env);
+    if (!user) {
+      return errorResponse(401, 'UNAUTHORIZED', 'Authentication required.');
+    }
+    const billingResponse = await handleBillingRoute(request, url, env, user);
+    return billingResponse ?? errorResponse(404, 'NOT_FOUND', 'Billing endpoint not found.');
+  }
+
+  if (url.pathname.startsWith('/api/managed-ai/')) {
+    const user = await authenticateRequest(request, env);
+    if (!user) {
+      return errorResponse(401, 'UNAUTHORIZED', 'Authentication required.');
+    }
+    const aiResponse = await handleManagedAiRoute(request, url, env, user, ctx);
+    return aiResponse ?? errorResponse(404, 'NOT_FOUND', 'Managed AI endpoint not found.');
+  }
+
   if (url.pathname.startsWith('/api/admin/')) {
     const user = await authenticateRequest(request, env);
     if (!user) {
@@ -39,7 +79,11 @@ async function handleApiRequest(request: Request, url: URL, env: WorkerEnv): Pro
   return errorResponse(404, 'NOT_FOUND', 'API endpoint not found.');
 }
 
-export async function handleWorkerRequest(request: Request, env: WorkerEnv): Promise<Response> {
+export async function handleWorkerRequest(
+  request: Request,
+  env: WorkerEnv,
+  ctx: WorkerExecutionContext = FALLBACK_CTX,
+): Promise<Response> {
   const url = new URL(request.url);
 
   if (url.pathname === '/api/health' && request.method.toUpperCase() === 'GET') {
@@ -48,7 +92,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
 
   if (url.pathname.startsWith('/api/')) {
     try {
-      return await handleApiRequest(request, url, env);
+      return await handleApiRequest(request, url, env, ctx);
     } catch (error) {
       console.error('[worker] unhandled API error', error);
       return errorResponse(500, 'INTERNAL_ERROR', 'The server could not complete the request.');

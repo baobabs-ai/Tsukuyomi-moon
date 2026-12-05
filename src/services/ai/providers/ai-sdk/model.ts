@@ -89,7 +89,7 @@ export function createModel(
   const compatible = createOpenAICompatible({
     name: 'openai-compatible',
     baseURL: normalizeBaseUrl(config.baseUrl),
-    apiKey: config.apiKey,
+    ...(config.apiKey?.trim() ? { apiKey: config.apiKey } : {}),
     headers: config.customHeaders ?? {},
     fetch,
     includeUsage: true,

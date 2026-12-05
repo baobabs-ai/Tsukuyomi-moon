@@ -24,6 +24,10 @@ export default defineConfig({
           'node_modules/@quasar/app-vite/exports/electron/main-runtime.js',
         ),
       },
+      {
+        find: 'cloudflare:workers',
+        replacement: path.resolve(__dirname, 'worker/__tests__/cloudflare-workers-stub.ts'),
+      },
     ],
   },
   test: {
@@ -35,7 +39,7 @@ export default defineConfig({
     },
     setupFiles: ['src/__tests__/vitest-setup.ts'],
     include: ['src/**/*.test.ts', 'worker/**/*.test.ts'],
-    exclude: ['node_modules/**'],
+    exclude: ['node_modules/**', 'worker/**/*.do.test.ts'],
     globals: false,
     coverage: {
       provider: 'istanbul',

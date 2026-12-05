@@ -59,8 +59,17 @@ describe('Cloudflare Worker Auth & Private Cloud Library Sync', () => {
     expect(await meAnon.json()).toEqual({
       authenticated: false,
       user: null,
-      providers: { google: false },
+      providers: { google: false, turnstileSiteKey: null },
     });
+
+    env.TURNSTILE_SITE_KEY = '  0x4AAAAAA_test_site_key  ';
+    const meWithTurnstile = await handleWorkerRequest(apiRequest('/api/auth/me'), env);
+    expect(await meWithTurnstile.json()).toEqual({
+      authenticated: false,
+      user: null,
+      providers: { google: false, turnstileSiteKey: '0x4AAAAAA_test_site_key' },
+    });
+    delete env.TURNSTILE_SITE_KEY;
 
     const { res, json, cookie } = await registerUser('Alice@Example.com', 'Password123!', 'Alice');
     expect(res.status).toBe(201);

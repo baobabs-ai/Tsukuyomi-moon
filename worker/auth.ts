@@ -12,6 +12,13 @@ import {
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
 } from './http';
+import {
+  ensureUserReferralCode,
+  maybeGrantStarterTrial,
+  maybeRecordReferral,
+  normalizeReferralCode,
+  verifyTurnstileToken,
+} from './turnstile';
 import type { AuthProviders, D1Database, PublicUser, WorkerEnv } from './types';
 
 const MAX_AUTH_BODY_BYTES = 16 * 1024;
@@ -43,6 +50,7 @@ interface UserRow {
   password_hash: string | null;
   password_salt: string | null;
   google_sub: string | null;
+  email_verified_at?: number | null;
   plan: string;
   created_at: number;
   disabled_at: number | null;
@@ -57,6 +65,8 @@ interface RegisterBody {
   email?: unknown;
   password?: unknown;
   displayName?: unknown;
+  turnstileToken?: unknown;
+  referralCode?: unknown;
 }
 
 interface LoginBody {
@@ -69,6 +79,7 @@ interface OAuthStateRow {
   redirect_to: string;
   expires_at: number;
   browser_binding_hash: string;
+  referral_code: string | null;
 }
 
 function timingSafeEqualString(a: string, b: string): boolean {
@@ -78,15 +89,39 @@ function timingSafeEqualString(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function parseAllowlist(raw: string | undefined, lowercase: boolean): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[,;\n]/)
+    .map((entry) => (lowercase ? entry.trim().toLowerCase() : entry.trim()))
+    .filter(Boolean);
+}
+
 function isAdminEmail(email: string, rawAdminEmails: string | undefined): boolean {
-  if (!rawAdminEmails) return false;
   const normalized = email.trim().toLowerCase();
   if (!normalized) return false;
-  const allowed = rawAdminEmails
-    .split(/[,;\n]/)
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean);
-  return allowed.includes(normalized);
+  return parseAllowlist(rawAdminEmails, true).includes(normalized);
+}
+
+function isAdminUserId(userId: string, rawAdminUserIds: string | undefined): boolean {
+  const normalized = userId.trim();
+  if (!normalized) return false;
+  return parseAllowlist(rawAdminUserIds, false).includes(normalized);
+}
+
+/**
+ * Grants admin privileges only when the immutable user ID is explicitly listed in `ADMIN_USER_IDS`,
+ * or when `ADMIN_EMAILS` matches an identity whose email ownership was actually verified (Google
+ * OAuth `google_sub` or `email_verified_at`). Unverified password accounts can never escalate via
+ * `ADMIN_EMAILS`.
+ */
+function isAdminUser(
+  row: Pick<UserRow, 'id' | 'email' | 'google_sub' | 'email_verified_at'>,
+  env: WorkerEnv,
+): boolean {
+  if (isAdminUserId(row.id, env.ADMIN_USER_IDS)) return true;
+  const verified = Boolean(row.google_sub) || (row.email_verified_at ?? null) !== null;
+  return verified && isAdminEmail(row.email, env.ADMIN_EMAILS);
 }
 
 /** Updates `users.last_active_at` at most once per hour to avoid D1 write amplification. */
@@ -108,13 +143,14 @@ function toPublicUser(row: UserRow, env: WorkerEnv): PublicUser {
     displayName: row.display_name,
     plan: row.plan,
     createdAt: row.created_at,
-    isAdmin: isAdminEmail(row.email, env.ADMIN_EMAILS),
+    isAdmin: isAdminUser(row, env),
   };
 }
 
 function getAuthProviders(env: WorkerEnv): AuthProviders {
   return {
     google: Boolean(env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()),
+    turnstileSiteKey: env.TURNSTILE_SITE_KEY?.trim() || null,
   };
 }
 
@@ -192,7 +228,7 @@ export async function authenticateRequest(
   const now = Date.now();
   const row = await env.DB.prepare(
     `SELECT u.id, u.email, u.email_normalized, u.display_name, u.password_hash, u.password_salt,
-            u.google_sub, u.plan, u.created_at, u.disabled_at, s.expires_at, s.last_seen_at
+            u.google_sub, u.email_verified_at, u.plan, u.created_at, u.disabled_at, s.expires_at, s.last_seen_at
      FROM sessions s
      INNER JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`,
@@ -240,6 +276,11 @@ async function handleRegister(request: Request, env: WorkerEnv): Promise<Respons
   const parsed = await parseJsonBody<RegisterBody>(request, MAX_AUTH_BODY_BYTES);
   if (!parsed.ok) return parsed.response;
 
+  const turnstile = await verifyTurnstileToken(parsed.data.turnstileToken, ip, env);
+  if (!turnstile.ok) {
+    return errorResponse(403, 'TURNSTILE_FAILED', 'Bot verification failed. Please try again.');
+  }
+
   const emailInfo = normalizeEmail(parsed.data.email);
   if (!emailInfo) {
     return errorResponse(400, 'INVALID_EMAIL', 'Please enter a valid email address.');
@@ -251,6 +292,14 @@ async function handleRegister(request: Request, env: WorkerEnv): Promise<Respons
       400,
       'INVALID_PASSWORD',
       `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters.`,
+    );
+  }
+
+  if (isAdminEmail(emailInfo.email, env.ADMIN_EMAILS)) {
+    return errorResponse(
+      403,
+      'ADMIN_EMAIL_RESERVED',
+      'This email is reserved for verified sign-in and cannot be registered with a password.',
     );
   }
 
@@ -276,6 +325,21 @@ async function handleRegister(request: Request, env: WorkerEnv): Promise<Respons
     return errorResponse(409, 'EMAIL_EXISTS', 'An account with this email already exists.');
   }
 
+  await ensureUserReferralCode(env.DB, userId);
+  await maybeRecordReferral(env, {
+    refereeUserId: userId,
+    refereeEmail: emailInfo.email,
+    rawReferralCode: parsed.data.referralCode,
+    ip,
+    now,
+  });
+  const trialGranted = await maybeGrantStarterTrial(env, {
+    userId,
+    email: emailInfo.email,
+    ip,
+    now,
+  });
+
   const token = await createSession(env.DB, userId, request.headers.get('user-agent'));
   const user: PublicUser = {
     id: userId,
@@ -283,11 +347,11 @@ async function handleRegister(request: Request, env: WorkerEnv): Promise<Respons
     displayName,
     plan: 'free',
     createdAt: now,
-    isAdmin: isAdminEmail(emailInfo.email, env.ADMIN_EMAILS),
+    isAdmin: isAdminUser({ id: userId, email: emailInfo.email, google_sub: null }, env),
   };
 
   return jsonResponse(
-    { user, providers: getAuthProviders(env) },
+    { user, providers: getAuthProviders(env), trialGranted },
     201,
     { 'Set-Cookie': buildSessionCookie(token, isSecureRequest(request), SESSION_TTL_SECONDS) },
   );
@@ -315,7 +379,7 @@ async function handleLogin(request: Request, env: WorkerEnv): Promise<Response> 
   }
 
   const row = await env.DB.prepare(
-    `SELECT id, email, email_normalized, display_name, password_hash, password_salt, google_sub, plan, created_at, disabled_at
+    `SELECT id, email, email_normalized, display_name, password_hash, password_salt, google_sub, email_verified_at, plan, created_at, disabled_at
      FROM users WHERE email_normalized = ?`,
   )
     .bind(emailInfo.normalized)
@@ -368,11 +432,13 @@ async function handleGoogleStart(request: Request, url: URL, env: WorkerEnv): Pr
   const bindingHash = await sha256Hex(browserBinding);
   const codeChallenge = await sha256Base64Url(codeVerifier);
   const expiresAt = Date.now() + OAUTH_STATE_TTL_MS;
+  const referralCode = normalizeReferralCode(url.searchParams.get('ref'));
 
   await env.DB.prepare(
-    'INSERT INTO oauth_states (state_hash, code_verifier, redirect_to, expires_at, browser_binding_hash) VALUES (?, ?, ?, ?, ?)',
+    `INSERT INTO oauth_states (state_hash, code_verifier, redirect_to, expires_at, browser_binding_hash, referral_code)
+     VALUES (?, ?, ?, ?, ?, ?)`,
   )
-    .bind(stateHash, codeVerifier, '/', expiresAt, bindingHash)
+    .bind(stateHash, codeVerifier, '/', expiresAt, bindingHash, referralCode)
     .run();
 
   const redirectUri = `${url.origin}/api/auth/google/callback`;
@@ -455,7 +521,9 @@ async function exchangeGoogleCode(
 async function resolveGoogleUser(
   db: D1Database,
   profile: { sub: string; email: string; name?: string },
-): Promise<{ userId: string } | { error: 'account_exists' | 'account_disabled' }> {
+): Promise<
+  { userId: string; created: boolean } | { error: 'account_exists' | 'account_disabled' }
+> {
   const normalized = profile.email.trim().toLowerCase();
   const bySub = await db
     .prepare('SELECT id, disabled_at FROM users WHERE google_sub = ?')
@@ -464,7 +532,7 @@ async function resolveGoogleUser(
   if (bySub) {
     if (bySub.disabled_at !== null) return { error: 'account_disabled' };
     await touchUserActivity(db, bySub.id);
-    return { userId: bySub.id };
+    return { userId: bySub.id, created: false };
   }
 
   const now = Date.now();
@@ -472,12 +540,16 @@ async function resolveGoogleUser(
   const displayName = sanitizeDisplayName(profile.name, profile.email);
   const inserted = await db
     .prepare(
-      `INSERT OR IGNORE INTO users (id, email, email_normalized, display_name, google_sub, plan, created_at, updated_at, last_active_at)
-       VALUES (?, ?, ?, ?, ?, 'free', ?, ?, ?)`,
+      `INSERT OR IGNORE INTO users (
+         id, email, email_normalized, display_name, google_sub, email_verified_at,
+         plan, created_at, updated_at, last_active_at
+       ) VALUES (?, ?, ?, ?, ?, ?, 'free', ?, ?, ?)`,
     )
-    .bind(userId, profile.email.trim(), normalized, displayName, profile.sub, now, now, now)
+    .bind(userId, profile.email.trim(), normalized, displayName, profile.sub, now, now, now, now)
     .run();
-  return (inserted.meta?.changes ?? 0) > 0 ? { userId } : { error: 'account_exists' };
+  return (inserted.meta?.changes ?? 0) > 0
+    ? { userId, created: true }
+    : { error: 'account_exists' };
 }
 
 function oauthErrorRedirect(request: Request, url: URL, code: string): Response {
@@ -507,7 +579,8 @@ async function consumeBoundOAuthState(
 ): Promise<OAuthStateRow | null> {
   const stateHash = await sha256Hex(state);
   const stored = await env.DB.prepare(
-    'SELECT code_verifier, redirect_to, expires_at, browser_binding_hash FROM oauth_states WHERE state_hash = ?',
+    `SELECT code_verifier, redirect_to, expires_at, browser_binding_hash, referral_code
+     FROM oauth_states WHERE state_hash = ?`,
   )
     .bind(stateHash)
     .first<OAuthStateRow>();
@@ -550,6 +623,24 @@ async function handleGoogleCallback(request: Request, url: URL, env: WorkerEnv):
   if ('error' in resolved) {
     return oauthErrorRedirect(request, url, `oauth_${resolved.error}`);
   }
+
+  if (resolved.created) {
+    const ip = getClientIp(request);
+    await ensureUserReferralCode(env.DB, resolved.userId);
+    await maybeRecordReferral(env, {
+      refereeUserId: resolved.userId,
+      refereeEmail: profile.email,
+      rawReferralCode: stored.referral_code,
+      ip,
+    });
+    await maybeGrantStarterTrial(env, {
+      userId: resolved.userId,
+      email: profile.email,
+      googleSub: profile.sub,
+      ip,
+    });
+  }
+
   const token = await createSession(env.DB, resolved.userId, request.headers.get('user-agent'));
   const target = stored.redirect_to.startsWith('/') && !stored.redirect_to.startsWith('//')
     ? stored.redirect_to

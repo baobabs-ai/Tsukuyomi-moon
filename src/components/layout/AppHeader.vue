@@ -11,6 +11,7 @@ import SyncStatusPanel from 'src/components/sync/SyncStatusPanel.vue';
 import TaskCenterChip from 'src/components/task-center/TaskCenterChip.vue';
 import NotificationBadge from 'src/components/layout/NotificationBadge.vue';
 import AccountChip from 'src/components/auth/AccountChip.vue';
+import CreditsPill from 'src/components/billing/CreditsPill.vue';
 import { useAssistantToggle } from 'src/composables/layout/useAssistantToggle';
 import { getAssetUrl } from 'src/utils';
 import { APP_NAME } from 'src/constants/app';
@@ -172,6 +173,9 @@ const syncSecondaryLabel = computed<string | null>(() => {
           {{ syncChip.meta }}
         </span>
       </button>
+
+      <!-- 托管积分余额 -->
+      <CreditsPill chip-class="system-bar-chip dsk-chip" :compact="isPhone" />
 
       <!-- 云端账号 -->
       <AccountChip chip-class="system-bar-chip dsk-chip" :compact="isPhone" />

@@ -41,6 +41,9 @@ export default {
         promptRequired: '提示词或消息列表不能为空',
         unsupportedProvider: '不支持的 AI 提供商: {provider}',
         modelListFailed: '获取模型列表失败: {status} {detail}',
+        insufficientCredits:
+          '托管 AI 积分不足，无法执行本次请求。请充值积分或切换为自带密钥（BYOK）。',
+        accountFrozen: '当前账号的托管 AI 访问已暂时冻结，请联系站点支持。',
       },
     },
     embedding: {

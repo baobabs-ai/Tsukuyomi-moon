@@ -2,15 +2,7 @@ import { useRouter, useRoute } from 'vue-router';
 import { useUiStore } from 'src/stores/ui';
 
 export type MainNavTarget =
-  | 'home'
-  | 'library'
-  | 'import'
-  | 'chat'
-  | 'ai'
-  | 'mcp'
-  | 'help'
-  | 'settings'
-  | 'admin';
+  'home' | 'library' | 'import' | 'chat' | 'ai' | 'mcp' | 'billing' | 'help' | 'settings' | 'admin';
 
 /**
  * MobileTabBar / TabletNavRail 共享的导航分派逻辑。
@@ -57,6 +49,7 @@ export function useMainNavDispatch() {
     import: { path: '/import', match: (p) => p === '/import' || p.startsWith('/import/') },
     ai: { path: '/ai', match: (p) => p === '/ai' },
     mcp: { path: '/mcp', match: (p) => p === '/mcp' || p.startsWith('/mcp/') },
+    billing: { path: '/billing', match: (p) => p === '/billing' || p.startsWith('/billing/') },
     help: { path: '/help', match: (p) => p.startsWith('/help') },
     settings: { path: '/settings', match: (p) => p.startsWith('/settings') },
     admin: { path: '/admin', match: (p) => p === '/admin' || p.startsWith('/admin/') },

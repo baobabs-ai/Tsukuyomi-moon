@@ -5,6 +5,7 @@ import { CloudSyncService, type CloudSyncStatus } from 'src/services/cloud-sync-
 import { useAIModelsStore } from 'src/stores/ai-models';
 import { useBooksStore } from 'src/stores/books';
 import { useCoverHistoryStore } from 'src/stores/cover-history';
+import { useCreditsStore } from 'src/stores/credits';
 import { useSettingsStore } from 'src/stores/settings';
 import { getDB } from 'src/utils/indexed-db';
 import { formatFileSize } from 'src/utils/format';
@@ -106,11 +107,13 @@ async function clearUserWorkspaceStores(preserveLocale?: AppLocale): Promise<voi
   const booksStore = useBooksStore();
   const aiModelsStore = useAIModelsStore();
   const coverHistoryStore = useCoverHistoryStore();
+  const creditsStore = useCreditsStore();
   const settingsStore = useSettingsStore();
 
   booksStore.books = [];
   aiModelsStore.models = [];
   coverHistoryStore.covers = [];
+  creditsStore.reset();
   await settingsStore.resetLocalSettingsForSignOut(preserveLocale);
   writeStoredOwner(null);
 }
@@ -121,7 +124,7 @@ export const useAuthStore = defineStore('auth', {
     checked: false,
     loading: false,
     backendAvailable: false,
-    providers: { google: false } as AuthProviders,
+    providers: { google: false, turnstileSiteKey: null } as AuthProviders,
     cloudStatus: null as CloudSyncStatus | null,
     dialogVisible: false,
     dialogMode: 'login' as AuthDialogMode,
@@ -138,9 +141,7 @@ export const useAuthStore = defineStore('auth', {
       if (!status || status.quotaBytes <= 0) return 0;
       return Math.min(100, Math.round((status.totalBytes / status.quotaBytes) * 100));
     },
-    storageUsageVars: (
-      state,
-    ): { used: string; quota: string; entries: number } | null => {
+    storageUsageVars: (state): { used: string; quota: string; entries: number } | null => {
       const status = state.cloudStatus;
       if (!status) return null;
       return {
@@ -231,10 +232,14 @@ export const useAuthStore = defineStore('auth', {
           const { switchedAccount } = await this.activateCloudForUser(session.user, {
             explicitSignIn: false,
           });
-          if (!switchedAccount) void this.refreshCloudStatus();
+          if (!switchedAccount) {
+            void this.refreshCloudStatus();
+            void useCreditsStore().refreshBalance();
+          }
           return session.user;
         }
 
+        useCreditsStore().reset();
         // Only a confirmed signed-out answer disables Cloud Sync. A transient outage (backend
         // unreachable) must not overwrite the user's saved choice, because a later refresh for the
         // same owner deliberately keeps whatever `enabled` value is stored.
@@ -248,8 +253,21 @@ export const useAuthStore = defineStore('auth', {
     },
 
     async completeAuth(
-      pending: Promise<{ ok: boolean; user?: AuthUser; providers?: AuthProviders; error?: string; code?: string }>,
-    ): Promise<{ ok: boolean; error?: string; code?: string; reloading?: boolean }> {
+      pending: Promise<{
+        ok: boolean;
+        user?: AuthUser;
+        providers?: AuthProviders;
+        trialGranted?: boolean;
+        error?: string;
+        code?: string;
+      }>,
+    ): Promise<{
+      ok: boolean;
+      error?: string;
+      code?: string;
+      reloading?: boolean;
+      trialGranted?: boolean;
+    }> {
       this.loading = true;
       try {
         const res = await pending;
@@ -269,7 +287,11 @@ export const useAuthStore = defineStore('auth', {
         if (switchedAccount) return { ok: true, reloading: true };
         this.dialogMode = 'account';
         void this.refreshCloudStatus();
-        return { ok: true };
+        void useCreditsStore().refreshBalance();
+        return {
+          ok: true,
+          ...(typeof res.trialGranted === 'boolean' ? { trialGranted: res.trialGranted } : {}),
+        };
       } finally {
         this.loading = false;
       }
@@ -279,7 +301,15 @@ export const useAuthStore = defineStore('auth', {
       email: string;
       password: string;
       displayName?: string;
-    }): Promise<{ ok: boolean; error?: string; code?: string; reloading?: boolean }> {
+      turnstileToken?: string;
+      referralCode?: string;
+    }): Promise<{
+      ok: boolean;
+      error?: string;
+      code?: string;
+      reloading?: boolean;
+      trialGranted?: boolean;
+    }> {
       return this.completeAuth(AuthService.register(input));
     },
 
