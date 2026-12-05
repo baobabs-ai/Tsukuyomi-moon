@@ -322,6 +322,34 @@ export interface StripeBillingClient {
   };
 }
 
+export interface PublishedNovelRecordDto {
+  bookId: string;
+  slug: string;
+  repo: string;
+  lastPrNumber: number | null;
+  lastPrUrl: string | null;
+  publishedChapterIds: string[];
+  lastPublishedAt: number;
+  updatedAt: number;
+}
+
+export interface PublishStatusResponse {
+  configured: boolean;
+  targetRepo: string;
+  baseBranch: string;
+  record: PublishedNovelRecordDto | null;
+}
+
+export interface PublishNovelResponse {
+  ok: true;
+  slug: string;
+  prNumber: number;
+  prUrl: string;
+  branchName: string;
+  filesCreated: string[];
+  publishedChapterIds: string[];
+}
+
 export interface WorkerEnv {
   DB: D1Database;
   LIBRARY_BUCKET: R2Bucket;
@@ -365,6 +393,14 @@ export interface WorkerEnv {
   STRIPE_PRICE_TOPUP_30?: string;
   /** Optional test-only Stripe client injection */
   STRIPE_CLIENT_OVERRIDE?: StripeBillingClient;
+  /** Fine-grained GitHub PAT for Admin "Publish to Salted Fish Stories" PR pipeline */
+  GITHUB_PUBLISH_TOKEN?: string;
+  /** Target GitHub repo (`owner/repo`, defaults to `baobabs-ai/saltstories`) */
+  GITHUB_PUBLISH_REPO?: string;
+  /** Target base branch for publish PRs (defaults to `main`) */
+  GITHUB_PUBLISH_BASE_BRANCH?: string;
+  /** Optional GitHub REST API base URL override for testing */
+  GITHUB_API_BASE_URL?: string;
   /** Optional Google OAuth endpoints override for testing */
   GOOGLE_TOKEN_ENDPOINT?: string;
   GOOGLE_USERINFO_ENDPOINT?: string;

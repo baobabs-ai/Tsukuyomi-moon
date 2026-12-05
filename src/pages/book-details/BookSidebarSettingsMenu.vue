@@ -6,15 +6,18 @@ import { useI18n } from 'vue-i18n';
  * 从 BookDetailsDesktop 抽出以降低侧栏模板复杂度。样式（settings-menu* + sidebar-eyebrow 基础）
  * 为本组件 scoped。
  */
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { injectBookDetailsPage } from 'src/composables/book-details/useBookDetailsPage';
+import { useAuthStore } from 'src/stores/auth';
 import { useUiStore } from 'src/stores/ui';
 import type { SettingMenu } from 'src/composables/book-details/useBookDetailsPage';
 
 const { t } = useI18n();
 
 const ctx = injectBookDetailsPage();
+const authStore = useAuthStore();
 const ui = useUiStore();
+const isAdmin = computed(() => authStore.user?.isAdmin === true);
 
 const settingsShellRef = ref<HTMLElement | null>(null);
 
@@ -104,6 +107,15 @@ const isSelected = (menu: SettingMenu) => ctx.selectedSettingMenu.value === menu
               <i class="pi pi-download settings-menu-icon" />
               <span class="settings-menu-label">{{ t('readerUi.checkUpdates') }}</span>
             </button>
+            <button
+              v-if="isAdmin"
+              type="button"
+              class="settings-menu-item"
+              @click="ctx.openPublishDialog"
+            >
+              <i class="pi pi-send settings-menu-icon" />
+              <span class="settings-menu-label">{{ t('authUi.publish.buttonLabel') }}</span>
+            </button>
           </div>
         </div>
         <div v-else key="collapsed" class="settings-menu-items settings-menu-items--collapsed">
@@ -156,6 +168,16 @@ const isSelected = (menu: SettingMenu) => ctx.selectedSettingMenu.value === menu
             @click="ctx.navigateToUpdateSetting"
           >
             <i class="pi pi-download settings-menu-icon" />
+          </button>
+          <button
+            v-if="isAdmin"
+            type="button"
+            class="settings-menu-item"
+            :title="t('authUi.publish.buttonLabel')"
+            :aria-label="t('authUi.publish.buttonLabel')"
+            @click="ctx.openPublishDialog"
+          >
+            <i class="pi pi-send settings-menu-icon" />
           </button>
           <button
             type="button"

@@ -109,11 +109,57 @@ npx wrangler d1 migrations apply saltedfish-translator-db --remote
 
 ### Unlocking the Owner Admin Portal (`/admin`)
 
-The `/admin` dashboard and `/api/admin/*` endpoints are locked down by default (`403 FORBIDDEN`) until you configure the `ADMIN_EMAILS` Cloudflare Worker secret with a comma-separated list of owner emails (never commit admin emails to `wrangler.jsonc`):
+The `/admin` dashboard and `/api/admin/*` endpoints are locked down by default (`403 FORBIDDEN`) until you configure the `ADMIN_EMAILS` (or `ADMIN_USER_IDS`) Cloudflare Worker secret with a comma-separated list of owner emails or user IDs (never commit admin identities to `wrangler.jsonc`):
 
 ```bash
 npx wrangler secret put ADMIN_EMAILS
 # Example value: owner@saltedfishstories.com
+# Optional user-ID allowlist:
+npx wrangler secret put ADMIN_USER_IDS
 ```
 
 Only account metadata, counts, and byte usage are ever exposed by `/api/admin/*`—private user books, chapters, and R2 blobs are never returned. For defense in depth, you can optionally place a **Cloudflare Zero Trust Access** policy in front of `https://app.saltedfishstories.com/admin*` requiring email OTP or hardware key authentication before requests even reach the Worker.
+
+---
+
+## Wave 2 Deployment Checklist (Managed Credits, Stripe Billing, Turnstile & Admin Publisher)
+
+### 1. Plan Recommendation
+
+- **Cloudflare Workers Paid ($5/mo)** is strongly recommended for production Wave 2 workloads: it enables **SQLite-backed Durable Objects** (`CREDIT_LEDGER`), higher CPU/subrequest budgets for OpenRouter streaming proxy & GitHub publishing commits, and Cloudflare Observability logs/traces configured in `wrangler.jsonc`.
+
+### 2. Apply Wave 2 D1 Migrations & Durable Object Migration
+
+Apply `0004_billing_and_referrals.sql` (trial claims, Stripe customers/subscriptions/payments, referrals, webhook deduplication) and `0005_published_novels.sql` (admin publishing records):
+
+```bash
+npx wrangler d1 migrations apply saltedfish-translator-db --remote
+```
+
+Running `npx wrangler deploy` automatically applies the `v1` SQLite Durable Object migration (`new_sqlite_classes: ["CreditLedger"]`) defined in `wrangler.jsonc`.
+
+### 3. Configure Wave 2 Worker Secrets
+
+Set these secrets via `npx wrangler secret put <NAME>` (or Cloudflare Dashboard → **Workers & Pages → saltedfish-translator → Settings → Variables and Secrets**):
+
+| Secret                            | Purpose                                                                                         | Required for                                            |
+| --------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `OPENROUTER_API_KEY`              | Upstream OpenRouter API key for `/api/managed-ai/v1/*`                                          | Managed AI Credits & Free Starter Trial                 |
+| `TURNSTILE_SITE_KEY`              | Public Cloudflare Turnstile site key exposed via `/api/auth/me`                                 | Signup anti-abuse protection                            |
+| `TURNSTILE_SECRET_KEY`            | Server-side Turnstile verification secret                                                       | Signup verification & 100-credit starter trial          |
+| `STRIPE_SECRET_KEY`               | Stripe API secret key (`2026-09-30.endive`)                                                     | Subscriptions, top-ups, Customer Portal                 |
+| `STRIPE_WEBHOOK_SECRET`           | Stripe webhook signing secret (`whsec_...`) for `POST /api/webhooks/stripe`                     | Idempotent credit grants, renewals, refunds, disputes   |
+| `STRIPE_PRICE_READER_MONTHLY`     | Stripe Price ID for Reader ($9.99/mo = 6,000 cr)                                                | Reader subscription checkout                            |
+| `STRIPE_PRICE_PRO_MONTHLY`        | Stripe Price ID for Pro ($19.99/mo = 13,000 cr)                                                 | Pro subscription checkout                               |
+| `STRIPE_PRICE_TOPUP_5`            | Stripe Price ID for $5 Top-Up (3,200 non-expiring cr)                                           | $5 top-up pack                                          |
+| `STRIPE_PRICE_TOPUP_15`           | Stripe Price ID for $15 Top-Up (10,000 non-expiring cr)                                         | $15 top-up pack                                         |
+| `STRIPE_PRICE_TOPUP_30`           | Stripe Price ID for $30 Top-Up (21,000 non-expiring cr)                                         | $30 top-up pack                                         |
+| `GITHUB_PUBLISH_TOKEN`            | Fine-grained GitHub PAT (`Contents: write`, `Pull requests: write` on `baobabs-ai/saltstories`) | Admin-only "Publish to Salted Fish Stories" PR pipeline |
+| `ADMIN_EMAILS` / `ADMIN_USER_IDS` | Comma-separated owner emails / user IDs                                                         | `/admin` dashboard & `/api/admin/publish/*`             |
+
+### 4. Stripe Webhook & Portal Configuration
+
+1. In Stripe Dashboard → **Developers → Webhooks**, add endpoint `https://app.saltedfishstories.com/api/webhooks/stripe` subscribing to:
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`, and `radar.early_fraud_warning.created`.
+2. In Stripe Dashboard → **Settings → Billing → Customer portal**, enable subscription plan switching (Reader ↔ Pro) and cancellation so `/api/billing/portal` works end-to-end.
+3. The hourly cron (`worker/maintenance.ts`) automatically settles vested referral rewards (14 days after qualifying `$5+` payment without refund or dispute).

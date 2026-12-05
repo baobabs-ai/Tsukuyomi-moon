@@ -10,6 +10,7 @@ import { useI18n } from 'vue-i18n';
 import { ref, computed } from 'vue';
 import MobileBottomSheet from 'src/components/layout/MobileBottomSheet.vue';
 import { injectBookDetailsPage } from 'src/composables/book-details/useBookDetailsPage';
+import { useAuthStore } from 'src/stores/auth';
 import type { Chapter, Volume } from 'src/models/novel';
 import BookMobileHero from './BookMobileHero.vue';
 import BookMobileSegTabs from './BookMobileSegTabs.vue';
@@ -18,6 +19,8 @@ import BookMobileTabContent from './BookMobileTabContent.vue';
 const { t } = useI18n();
 
 const ctx = injectBookDetailsPage();
+const authStore = useAuthStore();
+const isAdmin = computed(() => authStore.user?.isAdmin === true);
 
 // picker 标题：有目标则显示对应卷 / 章节名，否则回退通用标题（三元收进 computed）
 const volumeSheetTitle = computed(() =>
@@ -119,6 +122,16 @@ const runChapterMove = (direction: 'up' | 'down') => {
         <div class="mbd-appbar-title">{{ ctx.book.value.title }}</div>
         <div v-if="ctx.book.value.author" class="mbd-appbar-sub">{{ ctx.book.value.author }}</div>
       </div>
+      <button
+        v-if="isAdmin"
+        type="button"
+        class="mbd-icon-btn"
+        :title="t('authUi.publish.buttonLabel')"
+        :aria-label="t('authUi.publish.buttonLabel')"
+        @click="ctx.openPublishDialog"
+      >
+        <i class="pi pi-send" aria-hidden="true" />
+      </button>
       <button
         class="mbd-icon-btn"
         :aria-label="t('readerUi.moreActions')"

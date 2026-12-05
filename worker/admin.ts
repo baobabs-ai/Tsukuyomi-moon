@@ -1,5 +1,6 @@
 import { errorResponse, jsonResponse, parseJsonBody, parseJsonObject } from './http';
 import { runScheduledMaintenance } from './maintenance';
+import { handleAdminPublishRoute } from './publish';
 import {
   deleteUserCloudLibrary,
   FREE_INACTIVITY_TTL_MS,
@@ -347,6 +348,9 @@ export async function handleAdminRoute(
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
+  if (path.startsWith('/api/admin/publish/')) {
+    return handleAdminPublishRoute(request, url, env, user);
+  }
   if (path === '/api/admin/overview' && method === 'GET') return handleOverview(env);
   if (path === '/api/admin/users' && method === 'GET') return handleListUsers(url, env);
   if (path === '/api/admin/audit-logs' && method === 'GET') return handleListAuditLogs(url, env);
