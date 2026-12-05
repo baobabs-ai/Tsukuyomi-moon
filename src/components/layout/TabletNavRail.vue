@@ -10,12 +10,13 @@ import { APP_NAME } from 'src/constants/app';
 import { isNavTabEnabled } from 'src/constants/features';
 import { useIssueReportUrl } from 'src/composables/useIssueReportUrl';
 import { useAuthStore } from 'src/stores/auth';
+import { isElectron } from 'src/utils/platform';
 
 type Item = { id: MainNavTab; icon: string; label: string };
 
 const authStore = useAuthStore();
 
-// 主导航（首页 · 书库 · AI 导入 · AI 模型）在顶部，反馈问题 / 管理后台 / 帮助 / 设置固定在底部。
+// 主导航（首页 · 书库 · AI 导入 · AI 模型）在顶部，账单 / 管理后台 / 帮助 / 设置固定在底部。
 const primaryItems = computed(() =>
   (
     [
@@ -28,8 +29,11 @@ const primaryItems = computed(() =>
   ).filter((item) => isNavTabEnabled(item.id)),
 );
 
-// 底部工具项：管理后台（仅管理员） · 帮助 · 设置
+// 底部工具项：账单与积分（Web） · 管理后台（仅管理员） · 帮助 · 设置
 const secondaryItems = computed<Item[]>(() => [
+  ...(!isElectron()
+    ? [{ id: 'billing' as const, icon: 'pi-wallet', label: i18nT('authUi.billing.navLabel') }]
+    : []),
   ...(authStore.user?.isAdmin === true
     ? [{ id: 'admin' as const, icon: 'pi-shield', label: i18nT('authUi.admin.navLabel') }]
     : []),

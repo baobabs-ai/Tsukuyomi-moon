@@ -39,10 +39,10 @@
           @click="goToModels"
         />
         <Button
-          :label="t('authUi.credits.viewAccount')"
-          icon="pi pi-user"
+          :label="t('authUi.billing.navLabel')"
+          icon="pi pi-wallet"
           size="small"
-          @click="openAccount"
+          @click="goToBilling"
         />
         <Button
           :label="t('authUi.credits.close')"
@@ -63,13 +63,11 @@ import { useRouter } from 'vue-router';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
 import Message from 'primevue/message';
-import { useAuthStore } from 'src/stores/auth';
 import { useCreditsStore } from 'src/stores/credits';
 import { formatCredits } from 'src/services/billing-service';
 
 const { t, locale } = useI18n();
 const router = useRouter();
-const authStore = useAuthStore();
 const creditsStore = useCreditsStore();
 
 const visible = computed({
@@ -112,8 +110,8 @@ const goToModels = async () => {
   await router.push('/ai');
 };
 
-const openAccount = () => {
+const goToBilling = async () => {
   creditsStore.closeInsufficientCreditsDialog();
-  authStore.openDialog('account');
+  await router.push('/billing');
 };
 </script>

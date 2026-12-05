@@ -71,6 +71,14 @@
             @click="handleSyncNow"
           />
           <Button
+            :label="t('authUi.billing.navLabel')"
+            icon="pi pi-wallet"
+            severity="secondary"
+            outlined
+            size="small"
+            @click="openBilling"
+          />
+          <Button
             :label="t('authUi.openSyncSettings')"
             icon="pi pi-cog"
             severity="secondary"
@@ -409,6 +417,11 @@ const handleGoogleSignIn = () => {
 const handleSyncNow = async () => {
   await sync();
   await authStore.refreshCloudStatus();
+};
+
+const openBilling = async () => {
+  authStore.closeDialog();
+  await router.push('/billing');
 };
 
 const openSyncSettings = async () => {

@@ -109,33 +109,17 @@
       </table>
     </div>
 
-    <div
+    <OffsetPaginationBar
       v-if="showPagination"
-      class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-xs text-moon/65"
-    >
-      <span class="tabular-nums">
-        {{ t('authUi.admin.pageRange', { start: pageStart, end: pageEnd, total: totalUsers }) }}
-      </span>
-      <div class="inline-flex items-center gap-2">
-        <Button
-          :label="t('authUi.admin.prevPage')"
-          icon="pi pi-chevron-left"
-          size="small"
-          outlined
-          :disabled="!hasPrev"
-          @click="emit('prevPage')"
-        />
-        <Button
-          :label="t('authUi.admin.nextPage')"
-          icon="pi pi-chevron-right"
-          icon-pos="right"
-          size="small"
-          outlined
-          :disabled="!hasMore"
-          @click="emit('nextPage')"
-        />
-      </div>
-    </div>
+      :offset="offset"
+      :count="users.length"
+      :total="totalUsers"
+      :has-prev="hasPrev"
+      :has-more="hasMore"
+      :loading="false"
+      @prev-page="emit('prevPage')"
+      @next-page="emit('nextPage')"
+    />
   </section>
 </template>
 
@@ -147,6 +131,7 @@ import InputText from 'primevue/inputtext';
 import ProgressBar from 'primevue/progressbar';
 import Select from 'primevue/select';
 import Tag from 'primevue/tag';
+import OffsetPaginationBar from 'src/components/common/OffsetPaginationBar.vue';
 import type { AdminUserRow, AdminUserSort } from 'src/services/admin-service';
 import { formatFileSize } from 'src/utils/format';
 import { getPlanLabelKey } from 'src/utils/plan-label';
@@ -183,8 +168,6 @@ const sortOptions = computed(() => [
 ]);
 
 const showPagination = computed(() => props.totalUsers > props.limit || props.offset > 0);
-const pageStart = computed(() => (props.users.length === 0 ? 0 : props.offset + 1));
-const pageEnd = computed(() => props.offset + props.users.length);
 
 const formatSynced = (ts: number | null): string =>
   ts ? new Date(ts).toLocaleString(locale.value) : t('authUi.admin.neverSynced');

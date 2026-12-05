@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import type { StripeBillingClient, WorkerEnv } from './types';
 
 export const STRIPE_API_VERSION = '2026-09-30.endive' as const;
 
@@ -13,6 +14,14 @@ export function createStripeClient(secretKey: string): Stripe {
     apiVersion: STRIPE_API_VERSION as Stripe.LatestApiVersion,
     httpClient: Stripe.createFetchHttpClient(),
   });
+}
+
+/** Resolves the active Stripe client (supporting clean test injection via `STRIPE_CLIENT_OVERRIDE`). */
+export function resolveStripeClient(env: WorkerEnv): StripeBillingClient | null {
+  if (env.STRIPE_CLIENT_OVERRIDE) return env.STRIPE_CLIENT_OVERRIDE;
+  const secretKey = env.STRIPE_SECRET_KEY?.trim();
+  if (!secretKey) return null;
+  return createStripeClient(secretKey) as unknown as StripeBillingClient;
 }
 
 /** Verifies an incoming Stripe webhook payload asynchronously via Web Crypto HMAC-SHA256. */

@@ -14,6 +14,7 @@ import { useMainNavActive, type MainNavTab } from 'src/composables/useMainNavAct
 import { isNavTabEnabled } from 'src/constants/features';
 import { useIssueReportUrl } from 'src/composables/useIssueReportUrl';
 import { getReaderSiteUrl } from 'src/utils/project-links';
+import { isElectron } from 'src/utils/platform';
 
 interface Props {
   collapsed?: boolean;
@@ -116,6 +117,16 @@ const topNav = computed(() =>
 );
 
 const bottomNav = computed<NavEntry[]>(() => [
+  ...(!isElectron()
+    ? [
+        {
+          label: i18nT('authUi.billing.navLabel'),
+          icon: 'pi pi-wallet',
+          path: '/billing',
+          tab: 'billing' as const,
+        },
+      ]
+    : []),
   ...(authStore.user?.isAdmin === true
     ? [
         {

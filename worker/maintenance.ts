@@ -1,4 +1,5 @@
 import { AUTH_RATE_WINDOW_MS } from './auth';
+import { settleVestedReferrals } from './referrals';
 import {
   deleteUserCloudLibrary,
   FREE_INACTIVITY_TTL_MS,
@@ -39,13 +40,13 @@ async function purgeInactiveFreeLibraries(env: WorkerEnv, now: number): Promise<
 
 /**
  * Scheduled (cron) housekeeping: removes expired sessions, OAuth states, stale rate-limit
- * buckets, purges inactive free-tier cloud backups, and deletes abandoned staged / superseded
- * R2 blobs for every account — including accounts that never come back to trigger a sweep.
+ * buckets, settles vested 14-day referral rewards, purges inactive free-tier cloud backups,
+ * and deletes abandoned staged / superseded R2 blobs for every account.
  */
 export async function runScheduledMaintenance(
   env: WorkerEnv,
   now = Date.now(),
-): Promise<{ blobsDeleted: number; inactiveLibrariesPurged: number }> {
+): Promise<{ blobsDeleted: number; inactiveLibrariesPurged: number; referralsVested: number }> {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
     env.DB.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').bind(now),
@@ -54,7 +55,10 @@ export async function runScheduledMaintenance(
     ),
   ]);
 
-  const inactiveLibrariesPurged = await purgeInactiveFreeLibraries(env, now);
+  const [inactiveLibrariesPurged, referralsVested] = await Promise.all([
+    purgeInactiveFreeLibraries(env, now),
+    settleVestedReferrals(env, now),
+  ]);
 
   let blobsDeleted = 0;
   for (let round = 0; round < MAX_SWEEP_ROUNDS; round++) {
@@ -62,5 +66,5 @@ export async function runScheduledMaintenance(
     blobsDeleted += deleted;
     if (deleted === 0) break;
   }
-  return { blobsDeleted, inactiveLibrariesPurged };
+  return { blobsDeleted, inactiveLibrariesPurged, referralsVested };
 }

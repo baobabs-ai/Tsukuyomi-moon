@@ -1,8 +1,10 @@
 import { handleAdminRoute } from './admin';
 import { authenticateRequest, handleAuthRoute } from './auth';
+import { handleBillingRoute } from './billing';
+import { handleStripeWebhook } from './billing-webhooks';
 import { assertSameOrigin, errorResponse, jsonResponse } from './http';
 import { runScheduledMaintenance } from './maintenance';
-import { handleBillingRoute, handleManagedAiRoute } from './openrouter-proxy';
+import { handleManagedAiRoute } from './openrouter-proxy';
 import { handleScraperProxyRoute } from './scraper-proxy';
 import { handleSyncRoute } from './sync';
 import type { WorkerEnv, WorkerExecutionContext } from './types';
@@ -22,6 +24,11 @@ async function handleApiRequest(
   env: WorkerEnv,
   ctx: WorkerExecutionContext,
 ): Promise<Response> {
+  // Server-to-server Stripe webhooks carry no browser Origin header and verify via HMAC-SHA256.
+  if (url.pathname === '/api/webhooks/stripe') {
+    return handleStripeWebhook(request, env);
+  }
+
   const csrfError = assertSameOrigin(request);
   if (csrfError) return csrfError;
 

@@ -1,5 +1,5 @@
 import { sha256Hex } from './crypto';
-import { errorResponse, jsonResponse, parseJsonBody } from './http';
+import { jsonResponse, parseJsonBody } from './http';
 import {
   computeBilledMicro,
   estimateHoldMicro,
@@ -7,12 +7,10 @@ import {
   listManagedModels,
   resolveCostMultiplier,
 } from './managed-models';
-import { ensureUserReferralCode } from './turnstile';
 import type {
   CreditLedgerRpc,
   ManagedModelDto,
   PublicUser,
-  WalletSnapshot,
   WorkerEnv,
   WorkerExecutionContext,
 } from './types';
@@ -61,19 +59,6 @@ function managedErrorResponse(
   extraHeaders?: Record<string, string>,
 ): Response {
   return jsonResponse({ code, message, error: { code, message, type: errorType }, ...extra }, status, extraHeaders);
-}
-
-function emptyWalletSnapshot(): WalletSnapshot {
-  return {
-    subBalanceMicro: 0,
-    subExpiresAt: 0,
-    topupBalanceMicro: 0,
-    starterBalanceMicro: 0,
-    activeHoldsMicro: 0,
-    availableForStandardMicro: 0,
-    availableForStarterModelsMicro: 0,
-    frozen: false,
-  };
 }
 
 function extractChunkErrorMessage(chunk: ParsedSseChunk): string | null {
@@ -533,47 +518,5 @@ export async function handleManagedAiRoute(
   if (path === '/api/managed-ai/v1/chat/completions' && method === 'POST') {
     return handleChatCompletions(request, env, user, ctx);
   }
-  return null;
-}
-
-export async function handleBillingRoute(
-  request: Request,
-  url: URL,
-  env: WorkerEnv,
-  user: PublicUser,
-): Promise<Response | null> {
-  const path = url.pathname;
-  const method = request.method.toUpperCase();
-
-  if (path === '/api/billing/balance' && method === 'GET') {
-    const [wallet, userRow, referralCode] = await Promise.all([
-      env.CREDIT_LEDGER
-        ? env.CREDIT_LEDGER.getByName(user.id).getBalance()
-        : Promise.resolve(emptyWalletSnapshot()),
-      env.DB.prepare('SELECT trial_claimed_at FROM users WHERE id = ?')
-        .bind(user.id)
-        .first<{ trial_claimed_at: number | null }>(),
-      ensureUserReferralCode(env.DB, user.id),
-    ]);
-    return jsonResponse({
-      ...wallet,
-      trialClaimedAt:
-        userRow?.trial_claimed_at === null || userRow?.trial_claimed_at === undefined
-          ? null
-          : Number(userRow.trial_claimed_at),
-      referralCode,
-    });
-  }
-
-  if (path === '/api/billing/ledger' && method === 'GET') {
-    if (!env.CREDIT_LEDGER) {
-      return errorResponse(503, 'BILLING_UNAVAILABLE', 'Credit ledger is not configured.');
-    }
-    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
-    const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0) || 0);
-    const result = await env.CREDIT_LEDGER.getByName(user.id).listEntries(limit, offset);
-    return jsonResponse(result);
-  }
-
   return null;
 }

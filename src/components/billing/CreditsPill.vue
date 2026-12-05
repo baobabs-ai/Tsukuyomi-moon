@@ -78,12 +78,12 @@
           @click="goToModels"
         />
         <Button
-          :label="t('authUi.credits.openAccount')"
-          icon="pi pi-user"
+          :label="t('authUi.billing.navLabel')"
+          icon="pi pi-wallet"
           size="small"
           severity="secondary"
           outlined
-          @click="openAccount"
+          @click="goToBilling"
         />
       </div>
     </div>
@@ -181,9 +181,9 @@ const goToModels = async () => {
   await router.push('/ai');
 };
 
-const openAccount = () => {
+const goToBilling = async () => {
   popoverRef.value?.hide();
-  authStore.openDialog('account');
+  await router.push('/billing');
 };
 </script>
 

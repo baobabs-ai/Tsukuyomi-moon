@@ -212,6 +212,116 @@ export interface ManagedModelDto {
   recommendedFor: ManagedModelRecommendation;
 }
 
+export type BillingPlanId = 'reader' | 'pro';
+export type BillingTopUpId = 'topup_5' | 'topup_15' | 'topup_30';
+
+export interface BillingPlanDto {
+  id: BillingPlanId;
+  name: string;
+  priceCents: number;
+  currency: 'usd';
+  interval: 'month';
+  monthlyCreditsMicro: number;
+  storageQuotaBytes: number;
+  configured: boolean;
+}
+
+export interface BillingTopUpDto {
+  id: BillingTopUpId;
+  name: string;
+  priceCents: number;
+  currency: 'usd';
+  creditsMicro: number;
+  bonusPercent: number;
+  configured: boolean;
+}
+
+export interface BillingSubscriptionDto {
+  stripeSubscriptionId: string;
+  plan: string;
+  status: string;
+  currentPeriodStart: number;
+  currentPeriodEnd: number;
+  cancelAtPeriodEnd: boolean;
+}
+
+export type ReferralStatus =
+  | 'signed_up'
+  | 'pending_vesting'
+  | 'granted'
+  | 'cancelled'
+  | 'rejected';
+
+export interface ReferralItemDto {
+  id: string;
+  maskedEmail: string;
+  status: ReferralStatus;
+  referrerRewardMicro: number;
+  refereeRewardMicro: number;
+  vestsAt: number | null;
+  grantedAt: number | null;
+  createdAt: number;
+}
+
+export interface ReferralSummaryDto {
+  code: string;
+  shareUrl: string;
+  referrerRewardMicro: number;
+  refereeRewardMicro: number;
+  vestingDays: number;
+  minQualifyingPaymentCents: number;
+  counts: {
+    signedUp: number;
+    pendingVesting: number;
+    granted: number;
+  };
+  totalEarnedMicro: number;
+  referrals: ReferralItemDto[];
+}
+
+export interface BillingSummaryResponse {
+  balance: WalletSnapshot & {
+    trialClaimedAt: number | null;
+    referralCode: string | null;
+  };
+  plan: string;
+  stripeConfigured: boolean;
+  hasCustomer: boolean;
+  subscription: BillingSubscriptionDto | null;
+  catalog: {
+    plans: BillingPlanDto[];
+    topUps: BillingTopUpDto[];
+  };
+  referrals: ReferralSummaryDto;
+}
+
+/** Narrow structural interface satisfied by Stripe v23 SDK and lightweight test fakes. */
+export interface StripeBillingClient {
+  customers: {
+    create(params: Record<string, unknown>): Promise<{ id: string }>;
+  };
+  checkout: {
+    sessions: {
+      create(params: Record<string, unknown>): Promise<{ id: string; url: string | null }>;
+      retrieve(
+        id: string,
+        params?: Record<string, unknown>,
+      ): Promise<Record<string, unknown>>;
+    };
+  };
+  billingPortal: {
+    sessions: {
+      create(params: Record<string, unknown>): Promise<{ url: string }>;
+    };
+  };
+  subscriptions: {
+    retrieve(id: string): Promise<Record<string, unknown>>;
+  };
+  invoicePayments: {
+    list(params: Record<string, unknown>): Promise<{ data: Array<Record<string, unknown>> }>;
+  };
+}
+
 export interface WorkerEnv {
   DB: D1Database;
   LIBRARY_BUCKET: R2Bucket;
@@ -244,6 +354,17 @@ export interface WorkerEnv {
   OPENROUTER_BASE_URL?: string;
   /** Optional billing markup multiplier over OpenRouter USD cost (defaults to 1.35) */
   OPENROUTER_COST_MULTIPLIER?: string;
+  /** Stripe secret key and webhook signing secret */
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  /** Stripe Price IDs mapped strictly server-side to plans and top-up packs */
+  STRIPE_PRICE_READER_MONTHLY?: string;
+  STRIPE_PRICE_PRO_MONTHLY?: string;
+  STRIPE_PRICE_TOPUP_5?: string;
+  STRIPE_PRICE_TOPUP_15?: string;
+  STRIPE_PRICE_TOPUP_30?: string;
+  /** Optional test-only Stripe client injection */
+  STRIPE_CLIENT_OVERRIDE?: StripeBillingClient;
   /** Optional Google OAuth endpoints override for testing */
   GOOGLE_TOKEN_ENDPOINT?: string;
   GOOGLE_USERINFO_ENDPOINT?: string;
