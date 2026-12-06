@@ -66,7 +66,7 @@ describe('CreditLedger Durable Object (real workerd SQLite runtime)', () => {
     expect(rejected.every((r) => !r.ok && r.reason === 'insufficient_credits')).toBe(true);
 
     // Two flexible requests race for the remaining 50k. Exactly one can reserve it.
-    const flexible = await Promise.all(
+    const flexible: ReserveHoldResult[] = await Promise.all(
       ['fit-a', 'fit-b'].map((holdId) =>
         stub.reserveHold({
           holdId,
