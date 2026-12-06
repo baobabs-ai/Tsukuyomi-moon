@@ -1,5 +1,6 @@
 import { sha256Hex } from './crypto';
-import { jsonResponse, parseJsonBody, readBodyBytesCapped } from './http';
+import { parseJsonBody, readBodyBytesCapped } from './http';
+import { managedErrorResponse, runInManagedQueue, type ManagedCompletion } from './managed-admission';
 import {
   computeBilledMicro,
   estimateChatBudget,
@@ -47,21 +48,6 @@ interface StreamAccountingState {
   promptTokens: number | null;
   completionTokens: number | null;
   streamError: string | null;
-}
-
-function managedErrorResponse(
-  status: number,
-  code: string,
-  message: string,
-  errorType: string,
-  extra?: Record<string, unknown>,
-  extraHeaders?: Record<string, string>,
-): Response {
-  return jsonResponse(
-    { code, message, error: { code, message, type: errorType }, ...extra },
-    status,
-    extraHeaders,
-  );
 }
 
 function extractChunkErrorMessage(chunk: ParsedSseChunk): string | null {
@@ -239,7 +225,7 @@ function handleStreamingResponse(params: {
   costMultiplier: number;
   abortController: AbortController;
   ctx: WorkerExecutionContext;
-}): Response {
+}): ManagedCompletion {
   const { upstream, ledger, holdId, headerGenId, costMultiplier, abortController, ctx } = params;
   const decoder = new TextDecoder('utf-8');
   let lineBuffer = '';
@@ -279,30 +265,30 @@ function handleStreamingResponse(params: {
     },
   });
 
-  const pipePromise = upstream.body!.pipeTo(transform.writable).catch(() => {
-    abortController.abort();
-    if (!settledOrScheduled) {
-      settledOrScheduled = true;
-      if (state.costUsd !== null) {
-        return ledger.settleHold({
-          holdId,
-          actualMicro: computeBilledMicro(state.costUsd, costMultiplier),
-          metadata: buildUsageMetadata({ ...state, costUsd: state.costUsd }),
-        });
+  const pipePromise = upstream
+    .body!.pipeTo(transform.writable, { signal: abortController.signal })
+    .catch(() => {
+      abortController.abort();
+      if (!settledOrScheduled) {
+        settledOrScheduled = true;
+        if (state.costUsd !== null) {
+          return ledger.settleHold({
+            holdId,
+            actualMicro: computeBilledMicro(state.costUsd, costMultiplier),
+            metadata: buildUsageMetadata({ ...state, costUsd: state.costUsd }),
+          });
+        }
+        if (!state.generationId) {
+          return ledger.settleHold({
+            holdId,
+            actualMicro: 0,
+            metadata: { reason: 'client_disconnect_unattached' },
+          });
+        }
       }
-      if (!state.generationId) {
-        return ledger.settleHold({
-          holdId,
-          actualMicro: 0,
-          metadata: { reason: 'client_disconnect_unattached' },
-        });
-      }
-    }
-    return undefined;
-  });
-  ctx.waitUntil(pipePromise);
-
-  return new Response(transform.readable, {
+      return undefined;
+    });
+  const response = new Response(transform.readable, {
     status: 200,
     headers: {
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -311,6 +297,7 @@ function handleStreamingResponse(params: {
       ...(headerGenId ? { 'X-Generation-Id': headerGenId } : {}),
     },
   });
+  return { response, finished: pipePromise };
 }
 
 async function reserveChatHold(params: {
@@ -564,7 +551,7 @@ async function handleChatCompletions(
   ctx: WorkerExecutionContext,
 ): Promise<Response> {
   const apiKey = env.OPENROUTER_API_KEY?.trim();
-  if (!apiKey || !env.CREDIT_LEDGER) {
+  if (!apiKey || !env.CREDIT_LEDGER || !env.MANAGED_QUEUE) {
     return managedErrorResponse(
       503,
       'MANAGED_AI_UNAVAILABLE',
@@ -588,42 +575,88 @@ async function handleChatCompletions(
     );
   }
 
-  const costMultiplier = resolveCostMultiplier(env);
   const holdId = crypto.randomUUID();
   const ledger = env.CREDIT_LEDGER.getByName(user.id);
+  const body = parsed.data;
+  return runInManagedQueue(
+    {
+      queue: env.MANAGED_QUEUE.getByName('openrouter'),
+      reader: user.id,
+      ticket: holdId,
+      model: modelSpec.id,
+      signal: request.signal,
+      ctx,
+    },
+    (abortController) =>
+      forwardManagedChat({
+        env,
+        apiKey,
+        userId: user.id,
+        ledger,
+        holdId,
+        modelSpec,
+        body,
+        abortController,
+        ctx,
+      }),
+  );
+}
+
+async function forwardManagedChat(params: {
+  env: WorkerEnv;
+  apiKey: string;
+  userId: string;
+  ledger: CreditLedgerRpc;
+  holdId: string;
+  modelSpec: ManagedModelDto;
+  body: ChatCompletionRequestBody;
+  abortController: AbortController;
+  ctx: WorkerExecutionContext;
+}): Promise<ManagedCompletion> {
+  const { env, apiKey, userId, ledger, holdId, modelSpec, body, abortController, ctx } = params;
+  const costMultiplier = resolveCostMultiplier(env);
   const outputTokens = await reserveChatHold({
     ledger,
     holdId,
     modelSpec,
-    body: parsed.data,
+    body,
     costMultiplier,
   });
-  if (typeof outputTokens !== 'number') return outputTokens;
+  if (typeof outputTokens !== 'number') return { response: outputTokens };
+  if (abortController.signal.aborted) {
+    await ledger.settleHold({
+      holdId,
+      actualMicro: 0,
+      metadata: { reason: 'cancelled_before_send', openrouterCostUsd: 0 },
+    });
+    return { response: new Response(null, { status: 499 }) };
+  }
 
-  const abortController = new AbortController();
   const upstream = await fetchOpenRouterCompletion({
     env,
     apiKey,
-    userId: user.id,
+    userId,
     model: modelSpec,
     outputTokens,
-    body: parsed.data,
+    body,
     signal: abortController.signal,
   });
   if (!upstream) {
     ctx.waitUntil(
       ledger.settleHold({ holdId, actualMicro: 0, metadata: { reason: 'upstream_network_error' } }),
     );
-    return managedErrorResponse(
-      502,
-      'UPSTREAM_AI_ERROR',
-      'Could not reach the managed AI provider.',
-      'upstream_error',
-    );
+    return {
+      response: managedErrorResponse(
+        502,
+        'UPSTREAM_AI_ERROR',
+        'Could not reach the managed AI provider.',
+        'upstream_error',
+      ),
+    };
   }
 
   if (!upstream.ok) {
-    return buildUpstreamErrorResponse(upstream, modelSpec.id, ledger, holdId, ctx);
+    return { response: buildUpstreamErrorResponse(upstream, modelSpec.id, ledger, holdId, ctx) };
   }
 
   const headerGenId = upstream.headers.get('x-generation-id')?.trim() || null;
@@ -631,7 +664,7 @@ async function handleChatCompletions(
     ctx.waitUntil(ledger.attachGenerationId(holdId, headerGenId));
   }
 
-  if (parsed.data.stream === true && upstream.body !== null) {
+  if (body.stream === true && upstream.body !== null) {
     return handleStreamingResponse({
       upstream,
       ledger,
@@ -643,14 +676,16 @@ async function handleChatCompletions(
     });
   }
 
-  return handleNonStreamingResponse({
-    upstream,
-    ledger,
-    holdId,
-    headerGenId,
-    costMultiplier,
-    ctx,
-  });
+  return {
+    response: await handleNonStreamingResponse({
+      upstream,
+      ledger,
+      holdId,
+      headerGenId,
+      costMultiplier,
+      ctx,
+    }),
+  };
 }
 
 export async function handleManagedAiRoute(

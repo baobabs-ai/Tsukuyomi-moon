@@ -12,6 +12,7 @@ import type { WorkerEnv, WorkerExecutionContext } from './types';
 
 // Export Durable Object class for Cloudflare Workers runtime bindings (`wrangler.jsonc`).
 export { CreditLedger } from './credit-ledger';
+export { ManagedQueue } from './managed-queue';
 
 const FALLBACK_CTX: WorkerExecutionContext = {
   waitUntil(promise: Promise<unknown>) {

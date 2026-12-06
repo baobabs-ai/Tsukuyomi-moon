@@ -388,10 +388,25 @@ export interface PublishNovelResponse {
   publishedChapterIds: string[];
 }
 
+export type ManagedQueueDecision =
+  | { status: 'waiting' }
+  | { status: 'busy'; retryAfter: number }
+  | { status: 'ready'; expires: number };
+
+export interface ManagedQueueRpc {
+  enter(reader: string, ticket: string, model: string): Promise<ManagedQueueDecision>;
+  claim(ticket: string): Promise<ManagedQueueDecision>;
+  renew(ticket: string): Promise<number | null>;
+  leave(ticket: string, cooldownUntil?: number): Promise<void>;
+}
+
 export interface WorkerEnv {
   DB: D1Database;
   LIBRARY_BUCKET: R2Bucket;
   CREDIT_LEDGER?: CreditLedgerNamespace;
+  MANAGED_QUEUE?: { getByName(account: string): ManagedQueueRpc };
+  MANAGED_AI_MAX_CONCURRENT?: string;
+  MANAGED_AI_MAX_PER_READER?: string;
   ASSETS?: AssetsFetcher;
   /** Optional 32-byte base64 key for per-user AES-256-GCM encryption at rest in R2 */
   SYNC_ENCRYPTION_KEY?: string;

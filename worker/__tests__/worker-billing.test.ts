@@ -547,6 +547,71 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
+    it('starts a second reader while a book is streaming, and only bills admitted calls', async () => {
+      const book = await registerUser('book@example.test', { ip: '198.51.100.70' });
+      const reader = await registerUser('reader@example.test', { ip: '198.51.100.71' });
+      const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>();
+      const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+        const { messages } = JSON.parse(init!.body as string) as { messages: { content: string }[] };
+        return Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(c) {
+                streams.set(messages[0]!.content, c);
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+        );
+      });
+      const { ctx, flush } = createAwaitableCtx();
+      const send = (cookie: string, label: string, signal?: AbortSignal) => {
+        const request = apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie,
+          body: {
+            model: 'openai/gpt-4.1-mini',
+            stream: true,
+            max_tokens: 256,
+            messages: [{ role: 'user', content: label }],
+          },
+        });
+        return handleWorkerRequest(signal ? new Request(request, { signal }) : request, env, ctx);
+      };
+      const ledger = env.CREDIT_LEDGER!.getByName(book.userId);
+      const first = await send(book.cookie, 'one');
+      const second = await send(book.cookie, 'two');
+      const held = (await ledger.getBalance()).activeHoldsMicro;
+      const queue = env.MANAGED_QUEUE!.getByName('openrouter');
+      const enter = vi.spyOn(queue, 'enter');
+      const third = send(book.cookie, 'three');
+      const abort = new AbortController();
+      const cancelled = send(book.cookie, 'cancel', abort.signal);
+      await vi.waitFor(() => expect(enter).toHaveBeenCalledTimes(2));
+      expect((await ledger.getBalance()).activeHoldsMicro).toBe(held);
+      const other = await send(reader.cookie, 'reader');
+      expect(other.status).toBe(200);
+      expect([...streams.keys()]).toEqual(['one', 'two', 'reader']);
+      abort.abort();
+      expect((await cancelled).status).toBe(499);
+      // A stream is still active after the HTTP headers arrive. Free its slot at EOF.
+      const complete = (label: string) => {
+        const stream = streams.get(label)!;
+        stream.enqueue(new TextEncoder().encode('data: {"usage":{"cost":0.001}}\n\n'));
+        stream.close();
+      };
+      complete('one');
+      await first.text();
+      const admitted = await third;
+      expect(admitted.status).toBe(200);
+      expect(upstream).toHaveBeenCalledTimes(4);
+      for (const label of ['two', 'three', 'reader']) complete(label);
+      await Promise.all([second.text(), admitted.text(), other.text()]);
+      await flush();
+      expect((await ledger.getBalance()).activeHoldsMicro).toBe(0);
+      expect((await ledger.getBalance()).starterBalanceMicro).toBe(100000 - 3 * 1350);
+    });
+
     it('settles non-streaming completions, releases holds on upstream errors (preserving Retry-After), and never leaks upstream 402 as user 402', async () => {
       const user = await registerUser('nonstream@example.com', { ip: '198.51.100.31' });
       const { ctx, flush } = createAwaitableCtx();
@@ -628,7 +693,7 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
           method: 'POST',
           cookie: user.cookie,
           body: {
-            model: 'google/gemini-2.5-flash',
+            model: 'openai/gpt-4.1-mini',
             messages: [{ role: 'user', content: 'Hi third' }],
           },
         }),
