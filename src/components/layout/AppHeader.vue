@@ -175,7 +175,7 @@ const syncSecondaryLabel = computed<string | null>(() => {
       </button>
 
       <!-- 托管积分余额 -->
-      <CreditsPill chip-class="system-bar-chip dsk-chip" :compact="isPhone" />
+      <CreditsPill chip-class="system-bar-chip dsk-chip" />
 
       <!-- 云端账号 -->
       <AccountChip chip-class="system-bar-chip dsk-chip" :compact="isPhone" />

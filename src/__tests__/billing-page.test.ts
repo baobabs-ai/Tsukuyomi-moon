@@ -19,6 +19,8 @@ import {
 import { useAuthStore } from 'src/stores/auth';
 import { useCreditsStore } from 'src/stores/credits';
 import BillingBalanceCards from 'src/components/billing/BillingBalanceCards.vue';
+import BillingPlansSection from 'src/components/billing/BillingPlansSection.vue';
+import BillingTopUpSection from 'src/components/billing/BillingTopUpSection.vue';
 import routes from 'src/router/routes';
 
 const toastMock = { add: vi.fn() };
@@ -376,5 +378,36 @@ describe('BillingService, useBillingPage & /billing route', () => {
     const text = document.body.textContent ?? '';
     expect(text).toContain('No active monthly plan');
     expect(text).not.toContain('Resets');
+  });
+
+  it('displays exact credit amounts without chapter-per-credit estimates across balance, plans, and top-ups', async () => {
+    app = createApp({
+      setup: () => () =>
+        h('div', [
+          h(BillingBalanceCards, { summary: sampleSummary, busyAction: null }),
+          h(BillingPlansSection, {
+            summary: sampleSummary,
+            currentPlan: 'reader',
+            busyAction: null,
+          }),
+          h(BillingTopUpSection, { summary: sampleSummary, busyAction: null }),
+        ]),
+    });
+    app
+      .use(createPinia())
+      .use(createI18n({ legacy: false, locale: 'en-US', messages }))
+      .use(PrimeVue)
+      .mount(document.body.appendChild(document.createElement('div')));
+    await flush();
+
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('9,300 credits available');
+    expect(text).toContain('6,000 monthly credits');
+    expect(text).toContain('13,000 monthly credits');
+    expect(text).toContain('3,200 cr');
+    expect(text).toContain('10,000 cr');
+    expect(text).toContain('21,000 cr');
+    expect(text).not.toContain('~');
+    expect(text).not.toMatch(/chapter/i);
   });
 });

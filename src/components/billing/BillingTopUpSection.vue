@@ -24,15 +24,12 @@
             {{ formatUsdFromCents(pack.priceCents) }}
           </span>
           <span class="text-sm font-medium text-emerald-300 tabular-nums">
-            {{ formatCredits(pack.creditsMicro, locale) }} cr
+            {{
+              t('authUi.credits.pillShort', {
+                credits: formatCredits(pack.creditsMicro, locale),
+              })
+            }}
           </span>
-        </div>
-        <div class="text-xs text-moon/60 flex-1">
-          {{
-            t('authUi.billing.topUpChapters', {
-              chapters: estimateChaptersFromMicro(pack.creditsMicro),
-            })
-          }}
         </div>
         <Button
           :label="buttonLabel(pack)"
@@ -40,7 +37,7 @@
           outlined
           :disabled="isPackDisabled(pack)"
           :loading="busyAction === pack.id"
-          class="w-full"
+          class="w-full mt-auto"
           @click="emit('buyTopUp', pack.id)"
         />
       </article>
@@ -53,7 +50,6 @@ import { useI18n } from 'vue-i18n';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
 import {
-  estimateChaptersFromMicro,
   formatCredits,
   formatUsdFromCents,
   type BillingSummaryDto,

@@ -89,7 +89,9 @@ describe('CreditsPill & InsufficientCreditsDialog UI', () => {
 
     const btn = document.querySelector<HTMLButtonElement>('button.credits-pill');
     expect(btn).not.toBeNull();
-    expect(btn?.textContent).toContain('100 cr · ~6 ch');
+    expect(btn?.textContent?.trim()).toBe('100 cr');
+    expect(btn?.textContent).not.toContain('~');
+    expect(btn?.textContent).not.toMatch(/\bch\b|chapter/i);
   });
 
   it('previews all six managed models, shows actual wallet access, and adds distinct presets once', async () => {

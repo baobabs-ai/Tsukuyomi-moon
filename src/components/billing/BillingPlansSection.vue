@@ -69,7 +69,6 @@
             {{
               t('authUi.billing.planMonthlyCredits', {
                 credits: formatCredits(plan.monthlyCreditsMicro, locale),
-                chapters: estimateChaptersFromMicro(plan.monthlyCreditsMicro),
               })
             }}
           </li>
@@ -103,7 +102,6 @@ import Button from 'primevue/button';
 import Message from 'primevue/message';
 import Tag from 'primevue/tag';
 import {
-  estimateChaptersFromMicro,
   formatCredits,
   formatUsdFromCents,
   type BillingPlanCatalogItem,

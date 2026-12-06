@@ -1,7 +1,6 @@
 import { parseJsonResponseSafe } from 'src/utils/http-json';
 
 const MICROCREDITS_PER_CREDIT = 1_000;
-const CREDITS_PER_CHAPTER_ESTIMATE = 15;
 
 export interface WalletSnapshot {
   subBalanceMicro: number;
@@ -140,10 +139,6 @@ export function formatSignedCredits(deltaMicro: number, locale?: string): string
     return `${sign}<1`;
   }
   return `${sign}${absCredits.toLocaleString(locale)}`;
-}
-
-export function estimateChaptersFromMicro(micro: number): number {
-  return Math.floor(microToCredits(micro) / CREDITS_PER_CHAPTER_ESTIMATE);
 }
 
 export function formatUsdFromCents(cents: number): string {

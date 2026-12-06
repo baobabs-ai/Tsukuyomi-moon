@@ -1,10 +1,5 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
-import {
-  BillingService,
-  estimateChaptersFromMicro,
-  microToCredits,
-  type WalletSnapshot,
-} from 'src/services/billing-service';
+import { BillingService, microToCredits, type WalletSnapshot } from 'src/services/billing-service';
 import type {
   ManagedAiBillingErrorCode,
   ManagedAiBillingErrorPayload,
@@ -35,9 +30,6 @@ export const useCreditsStore = defineStore('credits', {
     monthlyCredits: (state): number => microToCredits(state.wallet?.subBalanceMicro ?? 0),
     topupCredits: (state): number => microToCredits(state.wallet?.topupBalanceMicro ?? 0),
     starterCredits: (state): number => microToCredits(state.wallet?.starterBalanceMicro ?? 0),
-    estimatedChaptersRemaining(): number {
-      return estimateChaptersFromMicro(this.totalAvailableMicro);
-    },
     isFrozen: (state): boolean => Boolean(state.wallet?.frozen),
     hasStarterOnlyCredits(): boolean {
       const wallet = this.wallet;

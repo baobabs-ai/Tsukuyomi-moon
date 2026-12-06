@@ -46,7 +46,10 @@ export function normalizeReferralCode(raw: unknown): string | null {
 }
 
 /** Ensures a user row carries a non-null unique `referral_code` and returns it. */
-export async function ensureUserReferralCode(db: D1Database, userId: string): Promise<string | null> {
+export async function ensureUserReferralCode(
+  db: D1Database,
+  userId: string,
+): Promise<string | null> {
   const row = await db
     .prepare('SELECT referral_code FROM users WHERE id = ?')
     .bind(userId)
@@ -130,7 +133,8 @@ export async function verifyTurnstileToken(
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
   if (expectedHostnames.length > 0) {
-    const actualHost = typeof parsed.hostname === 'string' ? parsed.hostname.trim().toLowerCase() : '';
+    const actualHost =
+      typeof parsed.hostname === 'string' ? parsed.hostname.trim().toLowerCase() : '';
     if (!expectedHostnames.includes(actualHost)) {
       return { ok: false, errorCodes: ['hostname-mismatch'] };
     }
@@ -212,7 +216,7 @@ async function rollbackClaims(db: D1Database, keys: string[]): Promise<void> {
 }
 
 /**
- * Grants the free 5-chapter starter trial (`100_000` microcredits = 100 Fast Mode credits)
+ * Grants the free starter trial (`100_000` microcredits = 100 Fast Mode credits)
  * when anti-abuse checks pass across canonical email, Google subject, and per-IP 30-day cap.
  */
 export async function maybeGrantStarterTrial(

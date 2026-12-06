@@ -43,7 +43,7 @@
 
     <div class="text-xs text-moon/60">
       <i class="pi pi-bolt mr-1 text-emerald-300" aria-hidden="true" />
-      {{ t('authUi.billing.balanceChapters', { chapters: estimatedChapters }) }}
+      {{ t('authUi.credits.availableSummary', { credits: totalAvailableFormatted }) }}
     </div>
   </div>
 </template>
@@ -53,11 +53,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
-import {
-  estimateChaptersFromMicro,
-  formatCredits,
-  type BillingSummaryDto,
-} from 'src/services/billing-service';
+import { formatCredits, type BillingSummaryDto } from 'src/services/billing-service';
 import type { BillingBusyAction } from 'src/composables/billing/useBillingPage';
 
 const props = withDefaults(
@@ -83,8 +79,8 @@ const topUpFormatted = computed(() =>
 const starterFormatted = computed(() =>
   formatCredits(props.summary.balance.starterBalanceMicro, locale.value),
 );
-const estimatedChapters = computed(() =>
-  estimateChaptersFromMicro(props.summary.balance.availableForStarterModelsMicro),
+const totalAvailableFormatted = computed(() =>
+  formatCredits(props.summary.balance.availableForStarterModelsMicro, locale.value),
 );
 
 const monthlySubtitle = computed(() => {
