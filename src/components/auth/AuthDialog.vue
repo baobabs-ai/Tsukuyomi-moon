@@ -368,6 +368,31 @@ async function syncAccountModels(registerMode: boolean) {
   void authStore.refreshCloudStatus();
 }
 
+function submitCredentials(registerMode: boolean): ReturnType<typeof authStore.register> {
+  const credentials = { email: email.value.trim(), password: password.value };
+  if (!registerMode) return authStore.login(credentials);
+  const referralCode = getStoredReferralCode();
+  return authStore.register({
+    ...credentials,
+    ...(displayName.value.trim() ? { displayName: displayName.value.trim() } : {}),
+    ...(turnstileToken.value ? { turnstileToken: turnstileToken.value } : {}),
+    ...(referralCode ? { referralCode } : {}),
+  });
+}
+
+function showWelcome(registerMode: boolean, trialDenied: boolean) {
+  const name = authStore.user?.displayName || authStore.user?.email || '';
+  toast.add({
+    severity: 'success',
+    summary: t(registerMode ? 'authUi.registeredSummary' : 'authUi.signedInSummary'),
+    detail:
+      trialDenied
+        ? t('authUi.noStarterGrant')
+        : t(registerMode ? 'authUi.registeredDetail' : 'authUi.signedInDetail', { name }),
+    life: 4000,
+  });
+}
+
 const handleSubmit = async () => {
   errorMessage.value = '';
   if (!validateForm()) return;
@@ -375,19 +400,7 @@ const handleSubmit = async () => {
   const registerMode = isRegisterMode.value;
   submitting.value = true;
   try {
-    const referralCode = registerMode ? getStoredReferralCode() : null;
-    const result = registerMode
-      ? await authStore.register({
-          email: email.value.trim(),
-          password: password.value,
-          ...(displayName.value.trim() ? { displayName: displayName.value.trim() } : {}),
-          ...(turnstileToken.value ? { turnstileToken: turnstileToken.value } : {}),
-          ...(referralCode ? { referralCode } : {}),
-        })
-      : await authStore.login({
-          email: email.value.trim(),
-          password: password.value,
-        });
+    const result = await submitCredentials(registerMode);
 
     if (!result.ok) {
       errorMessage.value = resolveAuthErrorMessage(result.code, result.error);
@@ -405,16 +418,7 @@ const handleSubmit = async () => {
     if (result.reloading) return;
 
     password.value = '';
-    const name = authStore.user?.displayName || authStore.user?.email || '';
-    toast.add({
-      severity: 'success',
-      summary: t(registerMode ? 'authUi.registeredSummary' : 'authUi.signedInSummary'),
-      detail:
-        registerMode && 'trialGranted' in result && result.trialGranted === false
-          ? t('authUi.noStarterGrant')
-          : t(registerMode ? 'authUi.registeredDetail' : 'authUi.signedInDetail', { name }),
-      life: 4000,
-    });
+    showWelcome(registerMode, result.trialGranted === false);
     authStore.closeDialog();
     await syncAccountModels(registerMode);
   } finally {
