@@ -4,6 +4,7 @@ import {
   MANAGED_AI_BASE_URL,
   createDefaultManagedAIModel,
 } from 'src/services/ai/core/managed-ai';
+import { normalizeCompatibleStream } from 'src/services/ai/providers/ai-sdk/compatible-stream';
 import { normalizeBaseUrl } from 'src/services/ai/providers/ai-sdk/messages';
 import { createProxyFetch } from 'src/services/ai/providers/ai-sdk/request';
 import { AiSdkAIService } from 'src/services/ai/providers/ai-sdk/service';
@@ -44,6 +45,35 @@ describe('Managed AI provider wiring (keyless proxy, 402/403 non-retry, Cloud Sy
     expect(isManagedAiBaseUrl(undefined)).toBe(false);
   });
 
+  it('keeps usage, error frames and split tool calls across nullable OpenRouter chunks', async () => {
+    const frame = (delta: unknown) => ({ choices: [{ delta }] });
+    const chunks = [
+      { choices: null, usage: { total_tokens: 8 } },
+      frame({ reasoning_details: [{ text: null }], tool_calls: [{ id: 'a' }] }),
+      frame({ tool_calls: [{ index: 0, function: { arguments: '{"id":' } }] }),
+      frame({ tool_calls: [{ index: 0, function: { name: 'read', arguments: '2}' } }] }),
+      { error: { code: 'provider_error' } },
+    ];
+    const source =
+      ': keepalive\n\n' +
+      chunks.map((c) => 'data: ' + JSON.stringify(c) + '\n\n').join('') +
+      'data: [DONE]\n\n';
+    const order: string[] = [];
+    const result = await normalizeCompatibleStream(
+      new Response(source, { headers: { 'content-type': 'text/event-stream' } }),
+      order,
+    ).text();
+    expect(order).toEqual(['a']);
+    const frames = result.trim().split('\n\n');
+    expect(frames.at(-1)).toBe('data: [DONE]');
+    const parsed = frames.slice(0, -1).map((f) => JSON.parse(f.slice(6)));
+    expect(parsed[0]).toEqual({ choices: [], usage: { total_tokens: 8 } });
+    expect(parsed[3].choices[0].delta.tool_calls).toEqual([
+      { index: 0, id: 'a', function: { name: 'read', arguments: '{"id":2}' } },
+    ]);
+    expect(parsed[4]).toEqual(chunks[4]);
+  });
+
   it('normalizes relative /api/managed-ai/v1 against window.location.origin', () => {
     expect(normalizeBaseUrl('/api/managed-ai/v1')).toBe(
       `${window.location.origin}/api/managed-ai/v1`,
@@ -59,7 +89,15 @@ describe('Managed AI provider wiring (keyless proxy, 402/403 non-retry, Cloud Sy
         JSON.stringify({
           object: 'list',
           data: [
-            { id: 'google/gemini-2.5-flash', object: 'model', owned_by: 'google' },
+            {
+              id: 'google/gemini-2.5-flash',
+              object: 'model',
+              owned_by: 'google',
+              name: 'Gemini Flash',
+              tier: 'starter',
+              starterEligible: true,
+              recommendedFor: 'fast',
+            },
             { id: 'openai/gpt-4.1-mini', object: 'model', owned_by: 'openai' },
           ],
         }),
@@ -72,6 +110,7 @@ describe('Managed AI provider wiring (keyless proxy, 402/403 non-retry, Cloud Sy
       apiKey: '',
       baseUrl: MANAGED_AI_BASE_URL,
       useCorsProxy: false,
+      customHeaders: { 'x-old-key': 'private' },
     });
 
     expect(managedRes.success).toBe(true);
@@ -79,6 +118,12 @@ describe('Managed AI provider wiring (keyless proxy, 402/403 non-retry, Cloud Sy
       'google/gemini-2.5-flash',
       'openai/gpt-4.1-mini',
     ]);
+    expect(managedRes.models?.[0]).toMatchObject({
+      displayName: 'Gemini Flash',
+      tier: 'starter',
+      starterEligible: true,
+      recommendedFor: 'fast',
+    });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [reqInput, reqInit] = fetchSpy.mock.calls[0]!;
     const reqUrl =
@@ -90,7 +135,8 @@ describe('Managed AI provider wiring (keyless proxy, 402/403 non-retry, Cloud Sy
     expect(reqUrl).toBe(`${window.location.origin}/api/managed-ai/v1/models`);
     expect(reqInit?.credentials).toBe('same-origin');
     const headers = reqInit?.headers as Record<string, string> | undefined;
-    expect(headers?.Authorization).toBeUndefined();
+    expect(new Headers(headers).has('authorization')).toBe(false);
+    expect(new Headers(headers).has('x-old-key')).toBe(false);
 
     // External BYOK endpoint MUST still require API key
     const byokRes = await service.getAvailableModels({

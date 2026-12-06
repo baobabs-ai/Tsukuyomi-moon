@@ -150,7 +150,9 @@ export function useMainLayoutShell() {
     toast.add({
       severity: 'success',
       summary: translateText(locale, summary),
-      detail: translateText(locale, detail),
+      detail: notice === 'account-switched-no-trial'
+        ? [translateText(locale, detail), translateText(locale, 'authUi.noStarterGrant')].join(' ')
+        : translateText(locale, detail),
       life: 4000,
     });
   };
@@ -201,8 +203,8 @@ export function useMainLayoutShell() {
 
   const seedManagedModelIfEligible = async () => {
     const snapshot = creditsStore.wallet ?? (await creditsStore.refreshBalance());
-    if (!snapshot) return;
-    await ensureDefaultManagedModelSeeded(aiModelsStore, snapshot.availableForStarterModelsMicro);
+    if (!snapshot || snapshot.frozen) return false;
+    return ensureDefaultManagedModelSeeded(aiModelsStore, snapshot.availableForStarterModelsMicro);
   };
 
   onMounted(async () => {
@@ -220,13 +222,19 @@ export function useMainLayoutShell() {
     notifyAuthNotice();
     setupAutoSync();
     if (signedInUser) {
-      if (settingsStore.cloudSync.enabled) {
-        void performAutoSync()
-          .then(() => authStore.refreshCloudStatus())
-          .then(() => seedManagedModelIfEligible());
-      } else {
-        void seedManagedModelIfEligible();
-      }
+      const cloudEnabled = settingsStore.cloudSync.enabled;
+      const initialSync = cloudEnabled
+        ? performAutoSync().then(() => authStore.refreshCloudStatus())
+        : Promise.resolve();
+      void initialSync
+        .catch((error) => console.warn('[managed-ai] Initial sync failed', error))
+        .then(async () => {
+          if (authStore.user?.id !== signedInUser.id) return;
+          if ((await seedManagedModelIfEligible()) && cloudEnabled) await performAutoSync();
+        })
+        .catch((error) =>
+          console.warn('[managed-ai] Could not initialize the managed preset', error),
+        );
     }
     void taskQueue.ensureStarted();
 

@@ -51,7 +51,7 @@ const isPickerModelActive = (model: { id: string }) =>
         <div class="ait-picker-option-body">
           <div class="ait-picker-option-name">{{ model.name }}</div>
           <div class="ait-picker-option-sub">
-            {{ ctx.getProviderLabel(model.provider) }} · {{ model.model }}
+            {{ ctx.getProviderLabel(model) }} · {{ model.model }}
           </div>
         </div>
         <i

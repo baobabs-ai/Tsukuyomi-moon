@@ -65,6 +65,28 @@ describe('CreditLedger Durable Object (real workerd SQLite runtime)', () => {
     expect(rejected).toHaveLength(2);
     expect(rejected.every((r) => !r.ok && r.reason === 'insufficient_credits')).toBe(true);
 
+    // Two flexible requests race for the remaining 50k. Exactly one can reserve it.
+    const flexible: ReserveHoldResult[] = await Promise.all(
+      ['fit-a', 'fit-b'].map((holdId) =>
+        stub.reserveHold({
+          holdId,
+          estimatedMicro: 60_000,
+          minimumMicro: 1_000,
+          model: 'openai/gpt-4.1-mini',
+          starterEligible: true,
+          now,
+        }),
+      ),
+    );
+    expect(flexible.filter((r) => r.ok)).toHaveLength(1);
+    expect(flexible.find((r) => r.ok)).toMatchObject({ reservedMicro: 50_000 });
+    expect(flexible.find((r) => !r.ok)).toMatchObject({
+      reason: 'insufficient_credits',
+      requiredMicro: 1_000,
+    });
+    for (const r of flexible)
+      if (r.ok) await stub.settleHold({ holdId: r.holdId, actualMicro: 0, now });
+
     // Release the 3 holds, then test exact tri-bucket drain order on a 170k starter-eligible charge:
     // 100k starter -> 50k sub -> 20k topup (leaving 0 starter, 0 sub, 60k topup)
     for (const r of succeeded) {

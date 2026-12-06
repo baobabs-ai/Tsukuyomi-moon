@@ -35,6 +35,7 @@ export default {
       '登出會從目前瀏覽器移除本機書籍，雲端書庫中的資料仍安全保存在你的帳號內。API 金鑰從不上傳，重新登入後需在本裝置重新填寫。',
     signedInSummary: '已登入',
     signedInDetail: '歡迎，{name}。雲端書庫同步已開啟。',
+    noStarterGrant: '帳戶已建立。本次註冊未獲贈體驗積分。你可以使用自己的 API 金鑰或購買託管積分。',
     registeredSummary: '帳號建立成功',
     registeredDetail: '歡迎，{name}。本機工作區正在同步至你的雲端書庫。',
     signedOutSummary: '已登出',
@@ -109,7 +110,9 @@ export default {
       dialogTitle: '託管 AI 積分不足',
       dialogFrozenTitle: '託管 AI 存取已暫停',
       dialogStarterOnlyHint:
-        '你仍有 {starter} 點免費體驗積分，可用於快速模式入門模型（Gemini 2.5 Flash、DeepSeek Chat v3、GPT-4.1 mini）。「{model}」需要使用付費訂閱或儲值包積分。',
+        '你仍有 {starter} 點免費體驗積分，可用於快速模式入門模型。「{model}」需要使用付費訂閱或儲值包積分。',
+      dialogRequiredHint: '此請求至少需要 {required} 點積分，此模型目前可用 {available} 點。',
+      dialogHeld: '進行中請求預留',
       dialogEmptyHint:
         '目前託管 AI 積分餘額不足以發起本次請求。你可以儲值積分繼續使用託管 AI，或在 AI 模型頁切換為自帶 API Key（BYOK）。',
       dialogFrozenHint:

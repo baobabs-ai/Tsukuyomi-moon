@@ -1,11 +1,9 @@
 import { sha256Hex } from './crypto';
-import { jsonResponse, parseJsonBody } from './http';
+import { jsonResponse, parseJsonBody, readBodyBytesCapped } from './http';
 import {
   computeBilledMicro,
-  estimateHoldMicro,
+  estimateChatBudget,
   getManagedModel,
-  listManagedModels,
-  MAX_ESTIMATED_OUTPUT_TOKENS,
   resolveCostMultiplier,
 } from './managed-models';
 import type {
@@ -311,21 +309,29 @@ async function reserveChatHold(params: {
   modelSpec: ManagedModelDto;
   body: ChatCompletionRequestBody;
   costMultiplier: number;
-}): Promise<Response | null> {
+}): Promise<Response | number> {
   const { ledger, holdId, modelSpec, body, costMultiplier } = params;
-  const estimatedMicro = estimateHoldMicro(
+  const budget = estimateChatBudget(
     modelSpec,
     body.messages,
-    body.max_completion_tokens ?? body.max_tokens,
+    [body.max_completion_tokens, body.max_tokens],
     costMultiplier,
   );
+  if (!budget)
+    return managedErrorResponse(
+      400,
+      'REQUEST_TOO_LARGE',
+      'Shorten this request to fit the managed AI request limit.',
+      'invalid_request_error',
+    );
   const reservation = await ledger.reserveHold({
     holdId,
-    estimatedMicro,
+    estimatedMicro: budget.estimatedMicro,
+    minimumMicro: budget.minimumMicro,
     model: modelSpec.id,
     starterEligible: modelSpec.starterEligible,
   });
-  if (reservation.ok) return null;
+  if (reservation.ok) return budget.outputTokensFor(reservation.reservedMicro);
 
   if (reservation.reason === 'frozen') {
     return managedErrorResponse(
@@ -350,12 +356,62 @@ async function reserveChatHold(params: {
   );
 }
 
-async function buildUpstreamErrorResponse(
+async function logOpenRouterError(upstream: Response, model: string): Promise<void> {
+  const body = await readBodyBytesCapped(upstream, 16_384);
+  let code: unknown;
+  let param: unknown;
+  let provider: unknown;
+  if (body.ok) {
+    try {
+      const error = JSON.parse(new TextDecoder().decode(body.bytes))?.error;
+      code = error?.code;
+      param = error?.param;
+      provider = error?.metadata?.provider_name;
+    } catch {
+      /* Some providers return plain text. */
+    }
+  }
+  // Upstream messages and metadata may echo prompts or provider credentials.
+  const requestId = upstream.headers.get('x-request-id') ?? upstream.headers.get('cf-ray');
+  const safeCode =
+    typeof code === 'number' ||
+    (typeof code === 'string' && ['invalid_request_error', 'rate_limit_exceeded', 'model_not_found'].includes(code));
+  const safeParam =
+    typeof param === 'string' &&
+    [
+      'reasoning_effort',
+      'max_tokens',
+      'max_completion_tokens',
+      ...ALLOWED_CHAT_FORWARD_KEYS,
+    ].includes(param);
+  const safeProvider =
+    typeof provider === 'string' &&
+    [
+      'Google',
+      'Google AI Studio',
+      'Google Vertex',
+      'Anthropic',
+      'OpenAI',
+      'Azure',
+      'SiliconFlow',
+    ].includes(provider);
+  console.error('[managed-ai] OpenRouter request failed', {
+    model,
+    status: upstream.status,
+    code: safeCode ? code : undefined,
+    param: safeParam ? param : undefined,
+    provider: safeProvider ? provider : undefined,
+    requestId: requestId && /^[a-z0-9_-]{1,100}$/i.test(requestId) ? requestId : undefined,
+  });
+}
+
+function buildUpstreamErrorResponse(
   upstream: Response,
+  model: string,
   ledger: CreditLedgerRpc,
   holdId: string,
   ctx: WorkerExecutionContext,
-): Promise<Response> {
+): Response {
   ctx.waitUntil(
     ledger.settleHold({
       holdId,
@@ -366,7 +422,7 @@ async function buildUpstreamErrorResponse(
   const status = mapUpstreamErrorStatus(upstream.status);
   const retryAfter =
     status === 429 || status === 503 ? upstream.headers.get('retry-after')?.trim() : undefined;
-  await upstream.body?.cancel();
+  ctx.waitUntil(logOpenRouterError(upstream, model));
   return managedErrorResponse(
     status,
     'UPSTREAM_AI_ERROR',
@@ -401,18 +457,21 @@ const ALLOWED_CHAT_FORWARD_KEYS = [
 
 const ALLOWED_REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high']);
 
-function clampOutputTokenLimit(raw: unknown): number | undefined {
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return undefined;
-  return Math.max(1, Math.min(Math.floor(raw), MAX_ESTIMATED_OUTPUT_TOKENS));
-}
-
 function buildSanitizedOpenRouterBody(
   body: ChatCompletionRequestBody,
-  modelId: string,
+  model: ManagedModelDto,
+  outputTokens: number,
   userAttribution: string,
 ): Record<string, unknown> {
   const forwardBody: Record<string, unknown> = {
-    model: modelId,
+    model: model.id,
+    provider: {
+      max_price: {
+        prompt: String(model.maxInputMicroPerM / 1_000_000),
+        completion: String(model.maxOutputMicroPerM / 1_000_000),
+      },
+    },
+    [body.max_completion_tokens != null ? 'max_completion_tokens' : 'max_tokens']: outputTokens,
     user: userAttribution,
   };
   for (const key of ALLOWED_CHAT_FORWARD_KEYS) {
@@ -422,16 +481,11 @@ function buildSanitizedOpenRouterBody(
   }
   const reasoningEffort = body.reasoning_effort;
   if (
-    reasoningEffort === null ||
-    (typeof reasoningEffort === 'string' && ALLOWED_REASONING_EFFORTS.has(reasoningEffort))
+    model.supportsReasoning &&
+    typeof reasoningEffort === 'string' &&
+    ALLOWED_REASONING_EFFORTS.has(reasoningEffort)
   ) {
     forwardBody.reasoning_effort = reasoningEffort;
-  }
-  const maxTokens = clampOutputTokenLimit(body.max_tokens);
-  if (maxTokens !== undefined) forwardBody.max_tokens = maxTokens;
-  const maxCompletionTokens = clampOutputTokenLimit(body.max_completion_tokens);
-  if (maxCompletionTokens !== undefined) {
-    forwardBody.max_completion_tokens = maxCompletionTokens;
   }
   return forwardBody;
 }
@@ -440,13 +494,14 @@ async function fetchOpenRouterCompletion(params: {
   env: WorkerEnv;
   apiKey: string;
   userId: string;
-  modelId: string;
+  model: ManagedModelDto;
+  outputTokens: number;
   body: ChatCompletionRequestBody;
   signal: AbortSignal;
 }): Promise<Response | null> {
-  const { env, apiKey, userId, modelId, body, signal } = params;
+  const { env, apiKey, userId, model, outputTokens, body, signal } = params;
   const userAttribution = (await sha256Hex(userId)).slice(0, 24);
-  const forwardBody = buildSanitizedOpenRouterBody(body, modelId, userAttribution);
+  const forwardBody = buildSanitizedOpenRouterBody(body, model, outputTokens, userAttribution);
 
   const baseUrl = (env.OPENROUTER_BASE_URL?.trim() || DEFAULT_OPENROUTER_BASE_URL).replace(
     /\/+$/,
@@ -503,21 +558,22 @@ async function handleChatCompletions(
   const costMultiplier = resolveCostMultiplier(env);
   const holdId = crypto.randomUUID();
   const ledger = env.CREDIT_LEDGER.getByName(user.id);
-  const reserveError = await reserveChatHold({
+  const outputTokens = await reserveChatHold({
     ledger,
     holdId,
     modelSpec,
     body: parsed.data,
     costMultiplier,
   });
-  if (reserveError) return reserveError;
+  if (typeof outputTokens !== 'number') return outputTokens;
 
   const abortController = new AbortController();
   const upstream = await fetchOpenRouterCompletion({
     env,
     apiKey,
     userId: user.id,
-    modelId: modelSpec.id,
+    model: modelSpec,
+    outputTokens,
     body: parsed.data,
     signal: abortController.signal,
   });
@@ -534,7 +590,7 @@ async function handleChatCompletions(
   }
 
   if (!upstream.ok) {
-    return buildUpstreamErrorResponse(upstream, ledger, holdId, ctx);
+    return buildUpstreamErrorResponse(upstream, modelSpec.id, ledger, holdId, ctx);
   }
 
   const headerGenId = upstream.headers.get('x-generation-id')?.trim() || null;
@@ -574,9 +630,6 @@ export async function handleManagedAiRoute(
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
-  if (path === '/api/managed-ai/v1/models' && method === 'GET') {
-    return jsonResponse({ object: 'list', data: listManagedModels() });
-  }
   if (path === '/api/managed-ai/v1/chat/completions' && method === 'POST') {
     return handleChatCompletions(request, env, user, ctx);
   }

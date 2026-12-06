@@ -4,6 +4,7 @@ import { handleBillingRoute } from './billing';
 import { handleStripeWebhook } from './billing-webhooks';
 import { assertSameOrigin, errorResponse, jsonResponse } from './http';
 import { runScheduledMaintenance } from './maintenance';
+import { listManagedModels } from './managed-models';
 import { handleManagedAiRoute } from './openrouter-proxy';
 import { handleScraperProxyRoute } from './scraper-proxy';
 import { handleSyncRoute } from './sync';
@@ -59,6 +60,9 @@ async function handleApiRequest(
   }
 
   if (url.pathname.startsWith('/api/managed-ai/')) {
+    if (url.pathname === '/api/managed-ai/v1/models' && request.method === 'GET') {
+      return jsonResponse({ object: 'list', data: listManagedModels() });
+    }
     const user = await authenticateRequest(request, env);
     if (!user) {
       return errorResponse(401, 'UNAUTHORIZED', 'Authentication required.');

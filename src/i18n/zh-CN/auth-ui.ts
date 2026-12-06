@@ -35,6 +35,7 @@ export default {
       '退出登录会从当前浏览器移除本地书籍，云端书库中的数据仍安全保存在你的账号内。API 密钥从不上传，重新登录后需在本设备重新填写。',
     signedInSummary: '已登录',
     signedInDetail: '欢迎，{name}。云端书库同步已开启。',
+    noStarterGrant: '账户已创建。本次注册未获赠体验积分。你可以使用自己的 API 密钥或购买托管积分。',
     registeredSummary: '账号创建成功',
     registeredDetail: '欢迎，{name}。本地工作区正在同步到你的云端书库。',
     signedOutSummary: '已退出登录',
@@ -109,7 +110,9 @@ export default {
       dialogTitle: '托管 AI 积分不足',
       dialogFrozenTitle: '托管 AI 访问已暂停',
       dialogStarterOnlyHint:
-        '你仍有 {starter} 点免费体验积分，可用于快速模式入门模型（Gemini 2.5 Flash、DeepSeek Chat v3、GPT-4.1 mini）。「{model}」需要使用付费订阅或充值包积分。',
+        '你仍有 {starter} 点免费体验积分，可用于快速模式入门模型。「{model}」需要使用付费订阅或充值包积分。',
+      dialogRequiredHint: '此请求至少需要 {required} 点积分，此模型当前可用 {available} 点。',
+      dialogHeld: '进行中请求预留',
       dialogEmptyHint:
         '当前托管 AI 积分余额不足以发起本次请求。你可以充值积分继续使用托管 AI，或在 AI 模型页切换为自带 API Key（BYOK）。',
       dialogFrozenHint:

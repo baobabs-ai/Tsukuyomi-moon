@@ -97,7 +97,16 @@ export const useAIModelsStore = defineStore('aiModels', {
         lastEdited: model.lastEdited || new Date(),
       };
       this.models.push(modelWithLastEdited);
-      await aiModelService.saveModel(modelWithLastEdited);
+      try {
+        await aiModelService.saveModel(modelWithLastEdited);
+      } catch (error) {
+        this.models = this.models.filter(
+          (saved) =>
+            saved.id !== modelWithLastEdited.id ||
+            saved.lastEdited !== modelWithLastEdited.lastEdited,
+        );
+        throw error;
+      }
     },
 
     /**

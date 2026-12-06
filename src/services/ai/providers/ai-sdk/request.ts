@@ -133,9 +133,19 @@ export function createProxyFetch(
     const url = input instanceof Request ? input.url : input.toString();
     const isManaged = isManagedAiBaseUrl(url);
     const proxied = isManaged ? url : ProxyService.getProxiedUrlForAI(url, useCorsProxy);
-    const requestInit: RequestInit | undefined = isManaged
-      ? { ...init, credentials: 'same-origin' }
-      : init;
+    let requestInit = init;
+    if (isManaged) {
+      // This endpoint authenticates with the session cookie. Imported BYOK headers stay local.
+      const original = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      const headers = new Headers();
+      for (const key of ['accept', 'content-type']) {
+        const value = original.get(key);
+        if (value) headers.set(key, value);
+      }
+      requestInit = { ...init, headers, credentials: 'same-origin' };
+    }
     let response: Response;
     try {
       response = await fetch(

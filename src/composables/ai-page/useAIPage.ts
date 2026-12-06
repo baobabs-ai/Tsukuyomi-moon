@@ -4,9 +4,8 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToastWithHistory } from 'src/composables/useToastHistory';
 import type { AIModel, AIModelDefaultTasks, AIProvider } from 'src/services/ai/types/ai-model';
 import { useAIModelsStore } from 'src/stores/ai-models';
-import { useAuthStore } from 'src/stores/auth';
 import { useSettingsStore } from 'src/stores/settings';
-import { createDefaultManagedAIModel, isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
+import { isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
 import { useI18n } from 'vue-i18n';
 import { cloneDeep } from 'lodash';
 
@@ -18,8 +17,10 @@ type TaskRoutingOption = {
 
 const AUTO_TASK_ROUTING_VALUE = '__auto__';
 
+type DisplayProvider = AIProvider | 'managed';
+
 type ProviderGroup = {
-  provider: AIProvider;
+  provider: DisplayProvider;
   label: string;
   letter: string;
   color: string;
@@ -64,7 +65,6 @@ function buildAIModelDefaults(formData: Partial<AIModel>): AIModel['isDefault'] 
 function createAIPageContext() {
   const { t } = useI18n();
   const aiModelsStore = useAIModelsStore();
-  const authStore = useAuthStore();
   const settingsStore = useSettingsStore();
   const confirm = useConfirm();
   const toast = useToastWithHistory();
@@ -88,7 +88,11 @@ function createAIPageContext() {
     gemini: 'Gemini',
     anthropic: 'Anthropic',
   };
-  const getProviderLabel = (provider: string) => providerLabels[provider] ?? provider;
+  const isManagedModel = (model: AIModel) => isManagedAiBaseUrl(model.baseUrl);
+  const getProviderLabel = (model: AIModel) =>
+    isManagedModel(model)
+      ? t('aiUi.managedProvider')
+      : (providerLabels[model.provider] ?? model.provider);
 
   const DEFAULT_TASK_LABELS = computed<Array<{ key: keyof AIModel['isDefault']; label: string }>>(
     () => [
@@ -107,19 +111,23 @@ function createAIPageContext() {
   };
 
   const providerGroups = computed<ProviderGroup[]>(() => {
-    const byProvider = new Map<AIProvider, AIModel[]>();
+    const byProvider = new Map<DisplayProvider, AIModel[]>();
     for (const model of aiModels.value) {
-      const list = byProvider.get(model.provider) ?? [];
+      const provider = isManagedModel(model) ? 'managed' : model.provider;
+      const list = byProvider.get(provider) ?? [];
       list.push(model);
-      byProvider.set(model.provider, list);
+      byProvider.set(provider, list);
     }
     const groups: ProviderGroup[] = [];
     for (const [provider, models] of byProvider) {
-      const meta = providerPalette[provider] ?? {
-        label: provider,
-        letter: provider.slice(0, 1).toUpperCase(),
-        color: '#6D88A8',
-      };
+      const meta =
+        provider === 'managed'
+          ? { label: t('aiUi.managedProvider'), letter: 'M', color: '#45b4aa' }
+          : (providerPalette[provider] ?? {
+              label: provider,
+              letter: provider.slice(0, 1).toUpperCase(),
+              color: '#6D88A8',
+            });
       groups.push({
         provider,
         label: meta.label,
@@ -151,21 +159,20 @@ function createAIPageContext() {
         task: row.task,
         label: row.label,
         modelId: model?.id ?? null,
-        value: model
-          ? `${getProviderLabel(model.provider)} · ${model.name}`
-          : t('aiUi.notConfigured'),
+        value: model ? `${getProviderLabel(model)} · ${model.name}` : t('aiUi.notConfigured'),
       };
     }),
   );
 
-  const getTaskRoutingOptions = (task: TaskKey): TaskRoutingOption[] => {
-    const availableModels = aiModelsStore.enabledModels.filter(
-      (model) => model.isDefault[task]?.enabled === true,
+  const availableForTask = (task: TaskKey) =>
+    aiModelsStore.enabledModels.filter(
+      (model) => model.isDefault[task]?.enabled === true || isManagedModel(model),
     );
+  const getTaskRoutingOptions = (task: TaskKey): TaskRoutingOption[] => {
     return [
       { label: t('aiUi.automatic'), value: AUTO_TASK_ROUTING_VALUE },
-      ...availableModels.map((model) => ({
-        label: `${getProviderLabel(model.provider)} · ${model.name}`,
+      ...availableForTask(task).map((model) => ({
+        label: `${getProviderLabel(model)} · ${model.name}`,
         value: model.id,
       })),
     ];
@@ -210,7 +217,7 @@ function createAIPageContext() {
   const routingPickerOptions = computed(() => {
     const task = routingPickerTask.value;
     if (!task) return [];
-    return aiModelsStore.enabledModels.filter((model) => model.isDefault[task]?.enabled === true);
+    return availableForTask(task);
   });
 
   const routingPickerCurrentModelId = computed(() => {
@@ -236,10 +243,20 @@ function createAIPageContext() {
 
   const setTaskRoutingModelId = async (task: TaskKey, selectedValue: string) => {
     try {
+      const selected = aiModelsStore.getModelById(selectedValue);
+      if (selected && isManagedModel(selected) && !selected.isDefault[task]?.enabled) {
+        await aiModelsStore.updateModel(selected.id, {
+          isDefault: {
+            ...selected.isDefault,
+            [task]: { ...selected.isDefault[task], enabled: true },
+          },
+        });
+      }
       await settingsStore.setTaskDefaultModelId(
         task,
         selectedValue === AUTO_TASK_ROUTING_VALUE ? null : selectedValue,
       );
+      return true;
     } catch (error) {
       console.error('Failed to set task default model:', error);
       toast.add({
@@ -248,24 +265,15 @@ function createAIPageContext() {
         detail: t('aiUi.routingSaveFailed'),
         life: 3000,
       });
+      return false;
     }
   };
 
   const pickModelForTask = async (modelId: string | null) => {
     const task = routingPickerTask.value;
     if (!task) return;
-    try {
-      await settingsStore.setTaskDefaultModelId(task, modelId);
-      routingPickerTask.value = null;
-    } catch (error) {
-      console.error('Failed to set task default model:', error);
-      toast.add({
-        severity: 'error',
-        summary: t('aiUi.settingFailed'),
-        detail: t('aiUi.routingSaveFailed'),
-        life: 3000,
-      });
-    }
+    if (await setTaskRoutingModelId(task, modelId ?? AUTO_TASK_ROUTING_VALUE))
+      closeTaskRoutingPicker();
   };
 
   const filteredModels = computed(() => {
@@ -273,7 +281,7 @@ function createAIPageContext() {
     const query = searchQuery.value.toLowerCase().trim();
     return aiModels.value.filter((model) => {
       const name = model.name.toLowerCase();
-      const provider = getProviderLabel(model.provider).toLowerCase();
+      const provider = getProviderLabel(model).toLowerCase();
       const modelName = model.model.toLowerCase();
       const defaultTasks = getDefaultTasks(model).toLowerCase();
       return (
@@ -287,38 +295,9 @@ function createAIPageContext() {
 
   const generateId = (): string => uuidv4();
 
-  const isManagedModel = (model: AIModel): boolean => isManagedAiBaseUrl(model.baseUrl);
-  const canAddManagedModel = computed(
-    () =>
-      authStore.isAuthenticated &&
-      !aiModels.value.some((model) => isManagedAiBaseUrl(model.baseUrl)),
-  );
-
   const addModel = () => {
     selectedModel.value = null;
     showAddDialog.value = true;
-  };
-
-  const addManagedModel = async () => {
-    if (aiModels.value.some((model) => isManagedAiBaseUrl(model.baseUrl))) {
-      toast.add({
-        severity: 'info',
-        summary: t('aiUi.managedAlreadyExists'),
-        life: 3000,
-      });
-      return;
-    }
-    const managedModel = createDefaultManagedAIModel({
-      setAsDefault: aiModels.value.length === 0,
-    });
-    await aiModelsStore.addModel(managedModel);
-    toast.add({
-      severity: 'success',
-      summary: t('aiUi.added'),
-      detail: t('aiUi.managedAdded', { name: managedModel.name }),
-      life: 3000,
-      onRevert: () => aiModelsStore.deleteModel(managedModel.id),
-    });
   };
 
   const editModel = (model: AIModel) => {
@@ -533,9 +512,7 @@ function createAIPageContext() {
       Object.values(model.isDefault).some((task) => task?.enabled === true),
     formatApiKey,
     isManagedModel,
-    canAddManagedModel,
     addModel,
-    addManagedModel,
     editModel,
     duplicateModel,
     deleteModel,

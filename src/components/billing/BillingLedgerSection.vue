@@ -27,7 +27,14 @@
             <td class="py-2 pr-3 text-moon/65 tabular-nums whitespace-nowrap">
               {{ formatTimestamp(entry.createdAt) }}
             </td>
-            <td class="py-2 px-3 text-moon/90">{{ kindLabel(entry.kind) }}</td>
+            <td class="py-2 px-3 text-moon/90">
+              {{ kindLabel(entry.kind) }}
+              <span
+                v-if="entry.kind === 'usage' && typeof entry.metadata?.model === 'string'"
+                class="block text-moon/60"
+                >{{ entry.metadata.model }}</span
+              >
+            </td>
             <td
               class="py-2 pl-3 text-right font-mono tabular-nums whitespace-nowrap"
               :class="deltaClass(entry.totalDeltaMicro)"
@@ -91,6 +98,7 @@ const KIND_KEYS: Record<string, MessageKey> = {
   referral: 'authUi.billing.ledgerKindReferral',
   usage: 'authUi.billing.ledgerKindUsage',
   refund: 'authUi.billing.ledgerKindRefund',
+  refund_clawback: 'authUi.billing.ledgerKindRefund',
   dispute: 'authUi.billing.ledgerKindDispute',
   dispute_restore: 'authUi.billing.ledgerKindDisputeRestore',
 };

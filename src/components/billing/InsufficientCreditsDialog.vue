@@ -18,15 +18,30 @@
         <div class="text-moon/55 font-medium">{{ t('authUi.credits.dialogBalanceLabel') }}</div>
         <div class="flex items-center justify-between gap-2">
           <span class="text-moon/70">{{ t('authUi.credits.starterBucket') }}</span>
-          <span class="font-medium tabular-nums">{{ starterFormatted }}</span>
+          <span class="font-medium tabular-nums">{{
+            displayCredits(creditsStore.wallet.starterBalanceMicro)
+          }}</span>
         </div>
         <div class="flex items-center justify-between gap-2">
           <span class="text-moon/70">{{ t('authUi.credits.monthlyBucket') }}</span>
-          <span class="font-medium tabular-nums">{{ monthlyFormatted }}</span>
+          <span class="font-medium tabular-nums">{{
+            displayCredits(creditsStore.wallet.subBalanceMicro)
+          }}</span>
         </div>
         <div class="flex items-center justify-between gap-2">
           <span class="text-moon/70">{{ t('authUi.credits.topupBucket') }}</span>
-          <span class="font-medium tabular-nums">{{ topupFormatted }}</span>
+          <span class="font-medium tabular-nums">{{
+            displayCredits(creditsStore.wallet.topupBalanceMicro)
+          }}</span>
+        </div>
+        <div
+          v-if="creditsStore.wallet.activeHoldsMicro"
+          class="flex items-center justify-between gap-2"
+        >
+          <span>{{ t('authUi.credits.dialogHeld') }}</span>
+          <span class="tabular-nums">{{
+            displayCredits(creditsStore.wallet.activeHoldsMicro)
+          }}</span>
         </div>
       </div>
 
@@ -80,15 +95,7 @@ const visible = computed({
 const ctx = computed(() => creditsStore.insufficientCreditsContext);
 const isFrozen = computed(() => ctx.value?.code === 'AI_ACCOUNT_FROZEN' || creditsStore.isFrozen);
 
-const starterFormatted = computed(() =>
-  formatCredits(creditsStore.wallet?.starterBalanceMicro ?? 0, locale.value),
-);
-const monthlyFormatted = computed(() =>
-  formatCredits(creditsStore.wallet?.subBalanceMicro ?? 0, locale.value),
-);
-const topupFormatted = computed(() =>
-  formatCredits(creditsStore.wallet?.topupBalanceMicro ?? 0, locale.value),
-);
+const displayCredits = (micro: number) => formatCredits(micro, locale.value, true);
 
 const dialogHeader = computed(() =>
   isFrozen.value ? t('authUi.credits.dialogFrozenTitle') : t('authUi.credits.dialogTitle'),
@@ -96,10 +103,21 @@ const dialogHeader = computed(() =>
 
 const primaryDescription = computed(() => {
   if (isFrozen.value) return t('authUi.credits.dialogFrozenHint');
-  if (creditsStore.hasStarterOnlyCredits && ctx.value?.starterEligible === false) {
+  const wallet = creditsStore.wallet;
+  if (wallet && creditsStore.hasStarterOnlyCredits && ctx.value?.starterEligible === false) {
     return t('authUi.credits.dialogStarterOnlyHint', {
-      starter: starterFormatted.value,
-      model: ctx.value.model || 'this model',
+      starter: displayCredits(wallet.starterBalanceMicro),
+      model: ctx.value.model || t('aiUi.managedProvider'),
+    });
+  }
+  if (ctx.value?.requiredMicro && wallet) {
+    const available =
+      ctx.value.starterEligible === false
+        ? wallet.availableForStandardMicro
+        : wallet.availableForStarterModelsMicro;
+    return t('authUi.credits.dialogRequiredHint', {
+      required: displayCredits(ctx.value.requiredMicro),
+      available: displayCredits(available),
     });
   }
   return t('authUi.credits.dialogEmptyHint');

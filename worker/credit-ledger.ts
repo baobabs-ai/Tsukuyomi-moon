@@ -202,7 +202,11 @@ export class CreditLedgerCore implements CreditLedgerRpc {
       };
     }
     const ttlMs = input.ttlMs ?? DEFAULT_HOLD_TTL_MS;
-    const requiredMicro = Math.max(1, Math.ceil(input.estimatedMicro));
+    const requestedMicro = Math.max(1, Math.ceil(input.estimatedMicro));
+    const requiredMicro =
+      input.minimumMicro && Number.isFinite(input.minimumMicro)
+        ? Math.min(requestedMicro, Math.max(1, Math.ceil(input.minimumMicro)))
+        : requestedMicro;
 
     const result = this.storage.transactionSync<ReserveHoldResult>(() => {
       const wallet = this.loadWalletExpiringSub(now);
@@ -241,12 +245,13 @@ export class CreditLedgerCore implements CreditLedgerRpc {
         return { ok: false, reason: 'insufficient_credits', requiredMicro, balance: snapshot };
       }
 
+      const reservedMicro = Math.min(available, requestedMicro);
       const expiresAt = now + ttlMs;
       this.storage.sql.exec(
         `INSERT INTO holds (hold_id, reserved, starter_eligible, generation_id, model, expires_at, created_at)
          VALUES (?, ?, ?, NULL, ?, ?, ?)`,
         input.holdId,
-        requiredMicro,
+        reservedMicro,
         input.starterEligible ? 1 : 0,
         input.model,
         expiresAt,
@@ -255,7 +260,7 @@ export class CreditLedgerCore implements CreditLedgerRpc {
       return {
         ok: true,
         holdId: input.holdId,
-        reservedMicro: requiredMicro,
+        reservedMicro,
         expiresAt,
         balance: this.computeSnapshot(wallet, now),
       };

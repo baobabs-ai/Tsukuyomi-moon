@@ -163,7 +163,7 @@ describe('BillingService, useCreditsStore & managed preset auto-seeding', () => 
     expect(await ensureDefaultManagedModelSeeded(aiModelsStore, 100_000)).toBe(true);
     expect(aiModelsStore.models).toHaveLength(1);
     expect(aiModelsStore.models[0]?.baseUrl).toBe(MANAGED_AI_BASE_URL);
-    expect(aiModelsStore.models[0]?.model).toBe('google/gemini-2.5-flash');
+    expect(aiModelsStore.models[0]?.model).toBe('google/gemini-3.6-flash');
     expect(aiModelsStore.models[0]?.apiKey).toBe('');
 
     // Already has a model -> never seeds again or touches existing BYOK models

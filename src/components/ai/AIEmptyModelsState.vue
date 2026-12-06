@@ -4,16 +4,9 @@
     <p :class="messageClass">{{ message }}</p>
     <div v-if="showActions" class="flex flex-wrap items-center justify-center gap-2 mt-4">
       <Button
-        v-if="canAddManaged"
-        :label="t('aiUi.addManagedModel')"
-        icon="pi pi-sparkles"
-        class="p-button-primary"
-        @click="emit('addManaged')"
-      />
-      <Button
-        :label="t('aiUi.firstModel')"
+        :label="t('aiUi.addByok')"
         icon="pi pi-plus"
-        :class="firstModelClass"
+        class="p-button-primary"
         @click="emit('addFirst')"
       />
     </div>
@@ -29,14 +22,12 @@ const props = withDefaults(
   defineProps<{
     message: string;
     showActions: boolean;
-    canAddManaged: boolean;
     variant?: 'desktop' | 'tablet';
   }>(),
   { variant: 'desktop' },
 );
 
 const emit = defineEmits<{
-  addManaged: [];
   addFirst: [];
 }>();
 
@@ -51,7 +42,4 @@ const iconClass = computed(() =>
     : 'pi pi-sparkles text-4xl text-moon/50 mb-4',
 );
 const messageClass = computed(() => (props.variant === 'tablet' ? '' : 'text-moon/70'));
-const firstModelClass = computed(() =>
-  props.canAddManaged ? 'p-button-outlined' : 'p-button-primary',
-);
 </script>

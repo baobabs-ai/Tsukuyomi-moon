@@ -45,14 +45,18 @@
         :compact="compact"
         @open-portal="ctx.openPortal"
       />
+    </template>
+  </template>
 
-      <BillingPlansSection
-        :summary="ctx.summary.value"
-        :current-plan="ctx.currentPlan.value"
-        :busy-action="ctx.busyAction.value"
-        @subscribe="ctx.subscribe"
-        @open-portal="ctx.openPortal"
-      />
+  <ManagedModelCatalog />
+  <template v-if="ctx.isAuthenticated.value && ctx.summary.value">
+    <BillingPlansSection
+      :summary="ctx.summary.value"
+      :current-plan="ctx.currentPlan.value"
+      :busy-action="ctx.busyAction.value"
+      @subscribe="ctx.subscribe"
+      @open-portal="ctx.openPortal"
+    />
 
       <BillingTopUpSection
         :summary="ctx.summary.value"
@@ -66,17 +70,16 @@
         @copy="ctx.copyReferralLink"
       />
 
-      <BillingLedgerSection
-        :ledger="ctx.ledger.value"
-        :offset="ctx.ledgerOffset.value"
-        :limit="ctx.ledgerLimit"
-        :has-prev="ctx.hasPrevLedger.value"
-        :has-more="ctx.hasMoreLedger.value"
-        :loading="ctx.ledgerLoading.value"
-        @prev-page="ctx.prevLedgerPage"
-        @next-page="ctx.nextLedgerPage"
-      />
-    </template>
+    <BillingLedgerSection
+      :ledger="ctx.ledger.value"
+      :offset="ctx.ledgerOffset.value"
+      :limit="ctx.ledgerLimit"
+      :has-prev="ctx.hasPrevLedger.value"
+      :has-more="ctx.hasMoreLedger.value"
+      :loading="ctx.ledgerLoading.value"
+      @prev-page="ctx.prevLedgerPage"
+      @next-page="ctx.nextLedgerPage"
+    />
   </template>
 </template>
 
@@ -85,6 +88,7 @@ import { useI18n } from 'vue-i18n';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
 import { injectBillingPage } from 'src/composables/billing/useBillingPage';
+import ManagedModelCatalog from 'src/components/ai/ManagedModelCatalog.vue';
 import BillingBalanceCards from './BillingBalanceCards.vue';
 import BillingPlansSection from './BillingPlansSection.vue';
 import BillingTopUpSection from './BillingTopUpSection.vue';

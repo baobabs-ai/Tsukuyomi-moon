@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ManagedModelCatalog from 'src/components/ai/ManagedModelCatalog.vue';
 import { useI18n } from 'vue-i18n';
 
 import { computed, ref } from 'vue';
@@ -34,10 +35,7 @@ const emptyModelsText = computed(() =>
 const hasNoSearch = computed(() => !ctx.searchQuery.value);
 const modelBadgeText = (model: { enabled: boolean }) =>
   model.enabled ? t('aiUi.enabled') : t('aiUi.disabled');
-const modelSubtitle = (model: AIModel) =>
-  ctx.isManagedModel(model)
-    ? `${t('aiUi.managedCreditsBadge')} · ${model.model}`
-    : `${ctx.getProviderLabel(model.provider)} · ${model.model}`;
+const modelSubtitle = (model: AIModel) => `${ctx.getProviderLabel(model)} · ${model.model}`;
 const hasDefaultTasks = (model: AIModel) => ctx.hasDefaultTasks(model);
 const isRoutingRowEmpty = (row: { modelId: string | null }) => !row.modelId;
 const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
@@ -69,14 +67,7 @@ const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
           </InputGroupAddon>
         </InputGroup>
         <Button
-          v-if="ctx.canAddManagedModel.value"
-          :label="t('aiUi.addManagedModel')"
-          icon="pi pi-sparkles"
-          class="p-button-outlined p-button-sm ait-add-btn"
-          @click="ctx.addManagedModel"
-        />
-        <Button
-          :label="t('aiUi.addModel')"
+          :label="t('aiUi.addByok')"
           icon="pi pi-plus"
           class="p-button-primary p-button-sm ait-add-btn"
           @click="ctx.addModel"
@@ -84,8 +75,8 @@ const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
         <Button
           icon="pi pi-plus"
           class="p-button-primary p-button-sm ait-add-btn-compact"
-          :title="t('aiUi.addModel')"
-          :aria-label="t('aiUi.addModel')"
+          :title="t('aiUi.addByok')"
+          :aria-label="t('aiUi.addByok')"
           @click="ctx.addModel"
         />
         <Button
@@ -123,9 +114,7 @@ const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
             v-if="ctx.filteredModels.value.length === 0"
             :message="emptyModelsText"
             :show-actions="hasNoSearch"
-            :can-add-managed="ctx.canAddManagedModel.value"
             variant="tablet"
-            @add-managed="ctx.addManagedModel"
             @add-first="ctx.addModel"
           />
 
@@ -156,7 +145,12 @@ const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
                     aria-hidden="true"
                   />
                   <div class="ait-model-title">
-                    <div class="ait-model-name">{{ model.name }}</div>
+                    <div class="ait-model-name">
+                      {{ model.name }}
+                      <span v-if="ctx.isManagedModel(model)" class="ait-badge">{{
+                        t('aiUi.managedCreditsBadge')
+                      }}</span>
+                    </div>
                     <div class="ait-model-sub">{{ modelSubtitle(model) }}</div>
                   </div>
                   <span class="ait-badge" :class="{ 'ait-badge-green': model.enabled }">
@@ -204,7 +198,11 @@ const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
                   <div class="ait-param">
                     <div class="ait-param-label">API Key</div>
                     <div class="ait-param-value ait-param-mono">
-                      {{ ctx.formatApiKey(model.apiKey) }}
+                      {{
+                        ctx.isManagedModel(model)
+                          ? t('aiUi.managedNoKeyNeeded')
+                          : ctx.formatApiKey(model.apiKey)
+                      }}
                     </div>
                   </div>
                   <div class="ait-param ait-param-full">
@@ -221,6 +219,7 @@ const visibleGroupModels = (group: { models: AIModel[] }): AIModel[] =>
             </div>
           </template>
         </template>
+        <ManagedModelCatalog />
       </div>
 
       <!-- Task routing sidebar -->

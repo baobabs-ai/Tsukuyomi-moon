@@ -127,8 +127,9 @@ export function microToCredits(micro: number): number {
   return Math.floor(micro / MICROCREDITS_PER_CREDIT);
 }
 
-export function formatCredits(micro: number, locale?: string): string {
-  return microToCredits(micro).toLocaleString(locale);
+export function formatCredits(micro: number, locale?: string, fractional = false): string {
+  const amount = fractional ? micro / MICROCREDITS_PER_CREDIT : microToCredits(micro);
+  return amount.toLocaleString(locale);
 }
 
 export function formatSignedCredits(deltaMicro: number, locale?: string): string {

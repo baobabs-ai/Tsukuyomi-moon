@@ -37,6 +37,8 @@ export default {
       'Signing out removes your local books from this browser. Your cloud library stays backed up in your account. API keys are never uploaded, so you will re-enter them on this device after signing in again.',
     signedInSummary: 'Signed in',
     signedInDetail: 'Welcome, {name}. Cloud library sync is active.',
+    noStarterGrant:
+      'Your account is ready. Starter credits were not granted for this signup. You can use your own API key or add managed credits.',
     registeredSummary: 'Account created',
     registeredDetail: 'Welcome, {name}. Your local workspace is now syncing to your cloud library.',
     signedOutSummary: 'Signed out',
@@ -117,7 +119,10 @@ export default {
       dialogTitle: 'Not enough managed AI credits',
       dialogFrozenTitle: 'Managed AI access paused',
       dialogStarterOnlyHint:
-        'You still have {starter} free starter credits, which work on Fast Mode starter models (Gemini 2.5 Flash, DeepSeek Chat v3, GPT-4.1 mini). "{model}" requires paid monthly or top-up credits.',
+        'You still have {starter} free starter credits, which work on Fast Mode starter models. "{model}" requires paid monthly or top-up credits.',
+      dialogRequiredHint:
+        'This request needs at least {required} credits. You have {available} available for this model.',
+      dialogHeld: 'Reserved by active requests',
       dialogEmptyHint:
         'Your managed AI credit balance is too low to start this request. Add credits to continue with Managed AI, or switch to your own API key (BYOK) in AI models.',
       dialogFrozenHint:
