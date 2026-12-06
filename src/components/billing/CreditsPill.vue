@@ -208,7 +208,7 @@ const goToBilling = async () => {
 
 .credits-pill-label {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 </style>

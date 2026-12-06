@@ -113,11 +113,11 @@ const failed = computed(() => (chip.value.kind === 'finished' ? chip.value.faile
 }
 
 .tc-chip i {
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .tc-label {
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 /* 窄系统条用的数字版文字，默认隐藏；由系统条的容器查询与 .tc-label--wide 互换 */
@@ -126,13 +126,13 @@ const failed = computed(() => (chip.value.kind === 'finished' ? chip.value.faile
 }
 
 .tc-failed {
-  font-size: 11px;
+  font-size: 12px;
   color: #f0a3a3;
 }
 
 .tc-count {
-  font-size: 10px;
-  opacity: 0.75;
+  font-size: 11px;
+  opacity: 0.78;
   font-variant-numeric: tabular-nums;
 }
 

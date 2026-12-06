@@ -20,7 +20,9 @@ const authStore = useAuthStore();
 const visible = computed(() => authStore.backendAvailable);
 const isAuthed = computed(() => authStore.isAuthenticated);
 const buttonLabel = computed(() =>
-  isAuthed.value ? (authStore.user?.displayName || authStore.user?.email || t('authUi.account')) : t('authUi.signIn'),
+  isAuthed.value
+    ? authStore.user?.displayName || authStore.user?.email || t('authUi.account')
+    : t('authUi.signIn'),
 );
 const ariaLabel = computed(() =>
   isAuthed.value ? `${t('authUi.account')}: ${buttonLabel.value}` : t('authUi.signIn'),
@@ -53,21 +55,21 @@ const handleClick = () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 17px;
-  height: 17px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: rgba(167, 209, 176, 0.22);
   border: 1px solid rgba(167, 209, 176, 0.45);
   color: #cde8d3;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
   flex-shrink: 0;
 }
 
 .account-chip-label {
-  font-size: 11px;
-  max-width: 110px;
+  font-size: 12.5px;
+  max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -119,13 +119,14 @@ module.exports = {
         'tsukuyomi-gradient':
           'radial-gradient(900px circle at 75% -10%, rgba(174,183,198,0.25), transparent 60%), radial-gradient(720px circle at 12% 115%, rgba(109,136,168,0.2), transparent 45%)',
       },
-      // Tsukuyomi design-system type families
-      // display → Noto Serif JP (brand + reader)
-      // ui      → Noto Sans SC (dense UI + CJK/拉丁正文)
-      // mono    → JetBrains Mono (代码/数字)
+      // Shared design-system type families (harmonized with Salted Fish Stories)
+      // display → Source Serif 4 + Noto Serif JP (brand + headings + reader)
+      // ui      → Inter + Noto Sans SC (dense UI + CJK/Latin controls)
+      // mono    → JetBrains Mono (code/numbers)
       fontFamily: {
-        display: ['"Noto Serif JP"', 'Songti SC', 'STSong', 'SimSun', 'serif'],
+        display: ['"Source Serif 4"', '"Noto Serif JP"', 'Songti SC', 'STSong', 'SimSun', 'serif'],
         ui: [
+          '"Inter"',
           '"Noto Sans SC"',
           '"PingFang SC"',
           '"Hiragino Sans GB"',
