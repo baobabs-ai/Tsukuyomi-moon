@@ -1,3 +1,4 @@
+import { handleAdminMoney } from './admin-money';
 import { errorResponse, jsonResponse, parseJsonBody, parseJsonObject } from './http';
 import { runScheduledMaintenance } from './maintenance';
 import { handleAdminPublishRoute } from './publish';
@@ -357,6 +358,7 @@ export async function handleAdminRoute(
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
+  if (path === '/api/admin/money' || path.startsWith('/api/admin/money/')) return handleAdminMoney(request, url, env);
   if (path.startsWith('/api/admin/publish/')) {
     return handleAdminPublishRoute(request, url, env, user);
   }

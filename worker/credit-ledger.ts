@@ -1,3 +1,4 @@
+import type { MoneyWallet } from '../shared/admin-money';
 import { DurableObject } from 'cloudflare:workers';
 import type { DurableObjectState } from 'cloudflare:workers';
 import { parseJsonObject } from './http';
@@ -528,6 +529,23 @@ export class CreditLedgerCore implements CreditLedgerRpc {
     return Promise.resolve(snapshot);
   }
 
+  getMoneyTotals(): Promise<MoneyWallet> {
+    const wallet = this.loadWalletExpiringSub(Date.now());
+    const usage = this.storage.sql.exec<{ aiNanoUsd: number; unpricedRequests: number }>(
+      `SELECT COALESCE(SUM(ROUND(json_extract(metadata_json, '$.openrouterCostUsd') * 1000000000)), 0) AS aiNanoUsd,
+              COUNT(CASE WHEN json_extract(metadata_json, '$.openrouterCostUsd') IS NULL
+                AND COALESCE(json_extract(metadata_json, '$.reason'), '') != 'upstream_http_error'
+                THEN 1 END) AS unpricedRequests
+       FROM ledger_entries WHERE kind = 'usage'`,
+    ).one();
+    return Promise.resolve({
+      ...usage,
+      starterMicro: Math.max(0, wallet.starter_balance),
+      subscriptionMicro: Math.max(0, wallet.sub_balance),
+      topupMicro: Math.max(0, wallet.topup_balance),
+    });
+  }
+
   listEntries(rawLimit = 50, rawOffset = 0): Promise<LedgerListResult> {
     const limit = Math.min(100, Math.max(1, Math.floor(rawLimit) || 50));
     const offset = Math.max(0, Math.floor(rawOffset) || 0);
@@ -708,6 +726,10 @@ export class CreditLedger extends DurableObject<WorkerEnv> implements CreditLedg
 
   getBalance(now?: number): Promise<WalletSnapshot> {
     return this.core.getBalance(now);
+  }
+
+  getMoneyTotals(): Promise<MoneyWallet> {
+    return this.core.getMoneyTotals();
   }
 
   listEntries(limit?: number, offset?: number): Promise<LedgerListResult> {

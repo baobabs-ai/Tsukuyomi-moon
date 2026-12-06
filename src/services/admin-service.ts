@@ -1,3 +1,6 @@
+import { addMoneyWallet, emptyMoneyWallet } from '../../shared/admin-money';
+import type { MoneyCosts, MoneyReport, MoneyWalletPage } from '../../shared/admin-money';
+
 export type AdminUserSort = 'bytes' | 'created' | 'synced';
 
 export interface AdminOverview {
@@ -74,6 +77,29 @@ async function adminFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
 }
 
 export class AdminService {
+  static async getMoney(signal: AbortSignal, reconcileFees = false) {
+    const report = await adminFetch<MoneyReport>(
+      reconcileFees ? '/api/admin/money/fees' : '/api/admin/money',
+      { method: reconcileFees ? 'POST' : 'GET', signal },
+    );
+    const wallet = emptyMoneyWallet();
+    let cursor = '';
+    do {
+      const query = new URLSearchParams({ after: cursor });
+      const page: MoneyWalletPage = await adminFetch<MoneyWalletPage>(
+        '/api/admin/money/wallets?' + query.toString(),
+        { signal },
+      );
+      addMoneyWallet(wallet, page.totals);
+      cursor = page.next ?? '';
+    } while (cursor);
+    return { ...report, wallet };
+  }
+
+  static saveMoneyCosts(costs: MoneyCosts): Promise<{ ok: boolean }> {
+    return adminFetch('/api/admin/money/costs', { method: 'PUT', body: JSON.stringify(costs) });
+  }
+
   static getOverview(): Promise<AdminOverview> {
     return adminFetch<AdminOverview>('/api/admin/overview');
   }

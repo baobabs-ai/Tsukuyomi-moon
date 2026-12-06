@@ -1,4 +1,5 @@
 import { AUTH_RATE_WINDOW_MS } from './auth';
+import { reconcileProcessingFees } from './processing-fees';
 import { settleVestedReferrals } from './referrals';
 import {
   deleteUserCloudLibrary,
@@ -58,6 +59,7 @@ export async function runScheduledMaintenance(
   const [inactiveLibrariesPurged, referralsVested] = await Promise.all([
     purgeInactiveFreeLibraries(env, now),
     settleVestedReferrals(env, now),
+    reconcileProcessingFees(env, now),
   ]);
 
   let blobsDeleted = 0;

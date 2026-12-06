@@ -22,7 +22,7 @@ Visit **Billing & Credits** (`/billing`) to manage subscriptions or one-time cre
 
 Copy your personal invite link from **Billing & Credits** (`/billing`):
 
-- When a friend signs up through your link and makes their first qualifying purchase of **$5 or more** (subscription or top-up), both of you earn **non-expiring top-up credits**: **+1,500 credits** for you and **+750 credits** for your friend.
+- When a friend signs up through your link and makes their first paid **Reader or Pro subscription** or **single top-up of $15 or more**, both of you earn **non-expiring top-up credits**: **+1,500 credits** for you and **+750 credits** for your friend.
 - Rewards vest automatically after a **14-day vesting period** once the payment settles without refund or dispute.
 
 ## Why is translating Chapter 1 or using Gemini Flash slow? {#faq-translation-speed}

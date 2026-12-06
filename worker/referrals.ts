@@ -9,7 +9,7 @@ import type {
 
 const REFERRER_REWARD_MICRO = 1_500_000; // 1,500 credits
 const REFEREE_REWARD_MICRO = 750_000; // 750 credits
-const MIN_QUALIFYING_PAYMENT_CENTS = 500; // $5.00 minimum qualifying payment
+const MIN_QUALIFYING_TOPUP_CENTS = 1500;
 const REFERRAL_VESTING_DAYS = 14;
 const REFERRAL_VESTING_MS = REFERRAL_VESTING_DAYS * 24 * 60 * 60 * 1000;
 const MAX_MONTHLY_REFERRALS = 20;
@@ -71,7 +71,7 @@ async function hasCardFingerprintOverlap(
 
 /**
  * Transitions a referee's `'signed_up'` referral to `'pending_vesting'` on their first qualifying
- * paid transaction (`>= $5`), enforcing anti-farming checks (non-frozen referrer, card fingerprint
+ * paid Reader/Pro invoice or a single top-up of at least $15, enforcing anti-farming checks (non-frozen referrer, card fingerprint
  * deduplication, and monthly cap of 20 referrals).
  */
 export async function qualifyReferralOnPayment(
@@ -79,6 +79,7 @@ export async function qualifyReferralOnPayment(
   params: {
     userId: string;
     paymentId: string;
+    purchase: 'reader' | 'pro' | 'topup';
     amountCents: number;
     cardFingerprint?: string | null;
     now?: number;
@@ -91,7 +92,10 @@ export async function qualifyReferralOnPayment(
   | 'monthly_cap_reached'
   | 'pending_vesting'
 > {
-  if (params.amountCents < MIN_QUALIFYING_PAYMENT_CENTS) return 'below_minimum';
+  if (params.amountCents <= 0 ||
+      (params.purchase === 'topup' && params.amountCents < MIN_QUALIFYING_TOPUP_CENTS)) {
+    return 'below_minimum';
+  }
 
   const referral = await env.DB.prepare(
     'SELECT id, referrer_user_id, status FROM referrals WHERE referee_user_id = ?',
@@ -302,7 +306,7 @@ export async function getReferralSummary(
     referrerRewardMicro: REFERRER_REWARD_MICRO,
     refereeRewardMicro: REFEREE_REWARD_MICRO,
     vestingDays: REFERRAL_VESTING_DAYS,
-    minQualifyingPaymentCents: MIN_QUALIFYING_PAYMENT_CENTS,
+    minQualifyingPaymentCents: MIN_QUALIFYING_TOPUP_CENTS,
     counts: { signedUp, pendingVesting, granted },
     totalEarnedMicro,
     referrals,

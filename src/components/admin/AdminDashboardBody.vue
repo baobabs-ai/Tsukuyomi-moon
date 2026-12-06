@@ -18,6 +18,8 @@
       :compact="compact"
     />
 
+    <AdminMoneySection />
+
     <AdminUsersSection
       v-model:search-query="ctx.searchQuery.value"
       v-model:sort-by="ctx.sortBy.value"
@@ -48,6 +50,7 @@
 import { useI18n } from 'vue-i18n';
 import Message from 'primevue/message';
 import { injectAdminPage } from 'src/composables/admin/useAdminPage';
+import AdminMoneySection from './AdminMoneySection.vue';
 import AdminKpiGrid from './AdminKpiGrid.vue';
 import AdminMaintenanceSection from './AdminMaintenanceSection.vue';
 import AdminUsersSection from './AdminUsersSection.vue';
