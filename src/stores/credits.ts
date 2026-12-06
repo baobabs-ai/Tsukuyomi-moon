@@ -40,7 +40,12 @@ export const useCreditsStore = defineStore('credits', {
     },
     isFrozen: (state): boolean => Boolean(state.wallet?.frozen),
     hasStarterOnlyCredits(): boolean {
-      return this.starterCredits > 0 && this.monthlyCredits === 0 && this.topupCredits === 0;
+      const wallet = this.wallet;
+      return (
+        !!wallet &&
+        wallet.starterBalanceMicro > 0 &&
+        wallet.subBalanceMicro + wallet.topupBalanceMicro === 0
+      );
     },
   },
 

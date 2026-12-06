@@ -1,3 +1,4 @@
+import type { ManagedModelInfo } from 'src/services/billing-service';
 import type { AIThinkingLevel } from './ai-model';
 
 /**
@@ -20,7 +21,9 @@ export interface AIServiceConfig {
 /**
  * 模型信息接口
  */
-export interface ModelInfo {
+export interface ModelInfo extends Partial<
+  Pick<ManagedModelInfo, 'tier' | 'recommendedFor' | 'starterEligible'>
+> {
   id: string;
   name?: string | undefined;
   displayName?: string | undefined;

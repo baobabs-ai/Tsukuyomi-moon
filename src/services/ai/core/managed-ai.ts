@@ -1,10 +1,10 @@
+import { currentManagedModelId, DEFAULT_MANAGED_MODEL_ID } from '../../../../shared/managed-models';
 import { v4 as uuidv4 } from 'uuid';
 import type { AIModel } from 'src/services/ai/types/ai-model';
 
 export const MANAGED_AI_BASE_URL = '/api/managed-ai/v1';
 export const DEFAULT_MANAGED_MAX_OUTPUT_TOKENS = 8192;
 const MANAGED_AI_PATH_PREFIX = '/api/managed-ai/';
-const DEFAULT_MANAGED_MODEL_ID = 'google/gemini-2.5-flash';
 
 function resolveCurrentOrigin(): string {
   return typeof window === 'undefined' ? 'http://localhost:9000' : window.location.origin;
@@ -31,6 +31,12 @@ export function isManagedAiBaseUrl(baseUrl?: string | null): boolean {
   } catch {
     return false;
   }
+}
+
+export function migrateManagedPreset(model: AIModel): AIModel {
+  if (!isManagedAiBaseUrl(model.baseUrl)) return model;
+  const current = currentManagedModelId(model.model);
+  return current === model.model ? model : { ...model, model: current };
 }
 
 export function createDefaultManagedAIModel(

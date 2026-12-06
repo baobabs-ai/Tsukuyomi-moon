@@ -1,3 +1,4 @@
+import { migrateManagedPreset } from './ai/core/managed-ai';
 import { getDB } from 'src/utils/indexed-db';
 import type { AIModel } from 'src/services/ai/types/ai-model';
 import { cloneDeep } from 'lodash';
@@ -9,7 +10,14 @@ class AIModelService {
   async getAllModels(): Promise<AIModel[]> {
     try {
       const db = await getDB();
-      return await db.getAll('ai-models');
+      const tx = db.transaction('ai-models', 'readwrite');
+      const saved = await tx.store.getAll();
+      const models = saved.map(migrateManagedPreset);
+      for (const [index, model] of models.entries()) {
+        if (model !== saved[index]) await tx.store.put(model);
+      }
+      await tx.done;
+      return models;
     } catch (error) {
       console.error('Failed to load AI models from DB:', error);
       return [];
@@ -22,7 +30,8 @@ class AIModelService {
   async getModel(id: string): Promise<AIModel | undefined> {
     try {
       const db = await getDB();
-      return await db.get('ai-models', id);
+      const model = await db.get('ai-models', id);
+      return model && migrateManagedPreset(model);
     } catch (error) {
       console.error(`Failed to load AI model ${id} from DB:`, error);
       return undefined;
@@ -36,7 +45,7 @@ class AIModelService {
     try {
       const db = await getDB();
       // 将响应式对象序列化为纯对象，避免 DataCloneError
-      const serializedModel = cloneDeep(model);
+      const serializedModel = cloneDeep(migrateManagedPreset(model));
       await db.put('ai-models', serializedModel);
     } catch (error) {
       console.error('Failed to save AI model to DB:', error);
@@ -68,7 +77,7 @@ class AIModelService {
 
       for (const model of models) {
         // 将响应式对象序列化为纯对象，避免 DataCloneError
-        const serializedModel = cloneDeep(model);
+        const serializedModel = cloneDeep(migrateManagedPreset(model));
         await store.put(serializedModel);
       }
 

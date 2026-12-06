@@ -1,10 +1,10 @@
+import { currentManagedModelId, DEFAULT_MANAGED_MODEL_ID, MIN_MANAGED_HOLD_MICRO } from '../shared/managed-models';
 import type { ManagedModelDto, WorkerEnv } from './types';
 
 const MICROCREDITS_PER_USD = 1_000_000;
 const DEFAULT_COST_MULTIPLIER = 1.35;
-const MIN_HOLD_MICRO = 1_000; // 1 credit minimum hold
 const MAX_HOLD_MICRO = 5_000_000; // $5 single-request safety cap
-export const MAX_ESTIMATED_OUTPUT_TOKENS = 32_768;
+const MAX_ESTIMATED_OUTPUT_TOKENS = 32_768;
 
 /**
  * Curated OpenRouter model catalog for Salted Fish Managed AI.
@@ -12,15 +12,16 @@ export const MAX_ESTIMATED_OUTPUT_TOKENS = 32_768;
  */
 const MANAGED_MODELS: readonly ManagedModelDto[] = [
   {
-    id: 'google/gemini-2.5-flash',
+    id: DEFAULT_MANAGED_MODEL_ID,
     object: 'model',
     owned_by: 'google',
-    name: 'Gemini 2.5 Flash',
+    name: 'Gemini 3.6 Flash',
     tier: 'starter',
     starterEligible: true,
-    maxInputMicroPerM: 300_000,
-    maxOutputMicroPerM: 2_500_000,
+    maxInputMicroPerM: 750_000,
+    maxOutputMicroPerM: 3_750_000,
     defaultMaxTokens: 8192,
+    supportsReasoning: true,
     recommendedFor: 'fast',
   },
   {
@@ -33,6 +34,7 @@ const MANAGED_MODELS: readonly ManagedModelDto[] = [
     maxInputMicroPerM: 300_000,
     maxOutputMicroPerM: 1_200_000,
     defaultMaxTokens: 8192,
+    supportsReasoning: false,
     recommendedFor: 'fast',
   },
   {
@@ -45,18 +47,20 @@ const MANAGED_MODELS: readonly ManagedModelDto[] = [
     maxInputMicroPerM: 400_000,
     maxOutputMicroPerM: 1_600_000,
     defaultMaxTokens: 8192,
+    supportsReasoning: false,
     recommendedFor: 'fast',
   },
   {
-    id: 'google/gemini-2.5-pro',
+    id: 'google/gemini-4-hydrogen',
     object: 'model',
     owned_by: 'google',
-    name: 'Gemini 2.5 Pro',
+    name: 'Gemini 4 Hydrogen',
     tier: 'standard',
     starterEligible: false,
-    maxInputMicroPerM: 1_250_000,
-    maxOutputMicroPerM: 10_000_000,
+    maxInputMicroPerM: 1_500_000,
+    maxOutputMicroPerM: 7_500_000,
     defaultMaxTokens: 8192,
+    supportsReasoning: true,
     recommendedFor: 'deep',
   },
   {
@@ -69,18 +73,20 @@ const MANAGED_MODELS: readonly ManagedModelDto[] = [
     maxInputMicroPerM: 2_000_000,
     maxOutputMicroPerM: 8_000_000,
     defaultMaxTokens: 8192,
+    supportsReasoning: false,
     recommendedFor: 'deep',
   },
   {
-    id: 'anthropic/claude-sonnet-4',
+    id: 'anthropic/claude-sonnet-4.6',
     object: 'model',
     owned_by: 'anthropic',
-    name: 'Claude Sonnet 4',
+    name: 'Claude Sonnet 4.6',
     tier: 'premium',
     starterEligible: false,
     maxInputMicroPerM: 3_000_000,
     maxOutputMicroPerM: 15_000_000,
     defaultMaxTokens: 8192,
+    supportsReasoning: true,
     recommendedFor: 'deep',
   },
 ];
@@ -92,7 +98,7 @@ export function listManagedModels(): ManagedModelDto[] {
 }
 
 export function getManagedModel(modelId: string): ManagedModelDto | null {
-  return MODELS_BY_ID.get(modelId.trim()) ?? null;
+  return MODELS_BY_ID.get(currentManagedModelId(modelId.trim())) ?? null;
 }
 
 export function resolveCostMultiplier(env: Pick<WorkerEnv, 'OPENROUTER_COST_MULTIPLIER'>): number {
@@ -127,12 +133,12 @@ function estimateContentChars(content: unknown): number {
  * Estimates conservative microcredit reservation for an OpenAI-compatible chat request.
  * CJK text averages ~1.3–1.8 chars/token, so we count `ceil(chars * 0.75)` input tokens.
  */
-export function estimateHoldMicro(
+export function estimateChatBudget(
   model: ManagedModelDto,
   messages: unknown,
-  rawMaxTokens: unknown,
+  limits: unknown[],
   costMultiplier: number,
-): number {
+) {
   let inputChars = 0;
   let messageCount = 0;
   if (Array.isArray(messages)) {
@@ -145,15 +151,25 @@ export function estimateHoldMicro(
   }
   const estimatedInputTokens = Math.ceil(inputChars * 0.75) + messageCount * 12 + 64;
 
-  const requestedMax =
-    typeof rawMaxTokens === 'number' && Number.isFinite(rawMaxTokens) && rawMaxTokens > 0
-      ? Math.floor(rawMaxTokens)
-      : model.defaultMaxTokens;
-  const estimatedOutputTokens = Math.min(requestedMax, MAX_ESTIMATED_OUTPUT_TOKENS);
-
-  const rawCostMicro =
-    (estimatedInputTokens / 1_000_000) * model.maxInputMicroPerM +
-    (estimatedOutputTokens / 1_000_000) * model.maxOutputMicroPerM;
-  const billedMicro = Math.ceil(rawCostMicro * costMultiplier);
-  return Math.min(MAX_HOLD_MICRO, Math.max(MIN_HOLD_MICRO, billedMicro));
+  const validLimits = limits.filter(
+    (n): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0,
+  );
+  const requestedMax = validLimits.length ? Math.min(...validLimits) : model.defaultMaxTokens;
+  const requested = Math.max(1, Math.min(Math.floor(requestedMax), MAX_ESTIMATED_OUTPUT_TOKENS));
+  const inputMicro =
+    ((estimatedInputTokens * model.maxInputMicroPerM) / 1_000_000) * costMultiplier;
+  const outputMicroPerToken = (model.maxOutputMicroPerM / 1_000_000) * costMultiplier;
+  const cost = (tokens: number) =>
+    Math.max(MIN_MANAGED_HOLD_MICRO, Math.ceil(inputMicro + tokens * outputMicroPerToken));
+  // Short explicit requests keep their limit. Longer generations need room for a usable reply.
+  const minimumMicro = cost(Math.min(requested, 256));
+  if (minimumMicro > MAX_HOLD_MICRO) return null;
+  return {
+    estimatedMicro: Math.min(cost(requested), MAX_HOLD_MICRO),
+    minimumMicro,
+    outputTokensFor(reservedMicro: number) {
+      if (reservedMicro >= cost(requested)) return requested;
+      return Math.min(requested, Math.floor((reservedMicro - inputMicro) / outputMicroPerToken));
+    },
+  };
 }

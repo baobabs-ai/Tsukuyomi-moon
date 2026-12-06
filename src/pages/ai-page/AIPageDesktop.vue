@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ManagedModelCatalog from 'src/components/ai/ManagedModelCatalog.vue';
 import { useI18n } from 'vue-i18n';
 
 import { computed } from 'vue';
@@ -68,15 +69,7 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
           </InputGroupAddon>
         </InputGroup>
         <Button
-          v-if="ctx.canAddManagedModel.value"
-          :label="t('aiUi.addManagedModel')"
-          icon="pi pi-sparkles"
-          severity="secondary"
-          outlined
-          @click="ctx.addManagedModel"
-        />
-        <Button
-          :label="t('aiUi.addModel')"
+          :label="t('aiUi.addByok')"
           icon="pi pi-plus"
           class="p-button-primary ai-add-model-button"
           @click="ctx.addModel"
@@ -118,9 +111,7 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
             <AIEmptyModelsState
               :message="emptyModelsText"
               :show-actions="hasNoSearch"
-              :can-add-managed="ctx.canAddManagedModel.value"
               variant="desktop"
-              @add-managed="ctx.addManagedModel"
               @add-first="ctx.addModel"
             />
           </template>
@@ -170,7 +161,7 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
                           <Tag :value="badgeValue(model)" :severity="badgeSeverity(model)" />
                         </div>
                         <p class="ai-model-subtitle">
-                          {{ ctx.getProviderLabel(model.provider) }} · {{ model.model }}
+                          {{ ctx.getProviderLabel(model) }} · {{ model.model }}
                         </p>
                       </div>
                       <div class="ai-model-actions">
@@ -227,6 +218,7 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
             </div>
           </template>
         </DataView>
+        <ManagedModelCatalog class="m-3" />
       </DesktopWorkbenchSurface>
 
       <DesktopWorkbenchSurface class="ai-routing-surface" tone="muted">
@@ -321,6 +313,11 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.ai-models-surface {
+  overflow-y: auto;
+  display: block;
 }
 
 .ai-surface-banner {
@@ -604,7 +601,6 @@ const hasFilteredGroups = computed(() => filteredProviderGroups.value.length > 0
 :deep(.p-dataview) {
   display: flex;
   flex-direction: column;
-  height: 100%;
   min-height: 0;
   padding: 1rem;
   background: transparent !important;

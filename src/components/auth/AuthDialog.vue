@@ -353,6 +353,21 @@ const resolveAuthErrorMessage = (code?: string, fallback?: string): string => {
   return fallback || t('authUi.errors.authFailed');
 };
 
+async function syncAccountModels(registerMode: boolean) {
+  // Returning accounts restore their configured models before we consider creating a preset.
+  const firstSync = registerMode ? undefined : await syncWithResult().catch(() => undefined);
+  const snapshot = await creditsStore.refreshBalance();
+  const seeded =
+    snapshot &&
+    !snapshot.frozen &&
+    (await ensureDefaultManagedModelSeeded(
+      aiModelsStore,
+      snapshot.availableForStarterModelsMicro,
+    ));
+  if (registerMode || (seeded && firstSync?.success)) await sync();
+  void authStore.refreshCloudStatus();
+}
+
 const handleSubmit = async () => {
   errorMessage.value = '';
   if (!validateForm()) return;
@@ -394,18 +409,14 @@ const handleSubmit = async () => {
     toast.add({
       severity: 'success',
       summary: t(registerMode ? 'authUi.registeredSummary' : 'authUi.signedInSummary'),
-      detail: t(registerMode ? 'authUi.registeredDetail' : 'authUi.signedInDetail', {
-        name,
-      }),
+      detail:
+        registerMode && 'trialGranted' in result && result.trialGranted === false
+          ? t('authUi.noStarterGrant')
+          : t(registerMode ? 'authUi.registeredDetail' : 'authUi.signedInDetail', { name }),
       life: 4000,
     });
     authStore.closeDialog();
-    await sync();
-    void authStore.refreshCloudStatus();
-    const snapshot = await creditsStore.refreshBalance();
-    if (snapshot) {
-      await ensureDefaultManagedModelSeeded(aiModelsStore, snapshot.availableForStarterModelsMicro);
-    }
+    await syncAccountModels(registerMode);
   } finally {
     submitting.value = false;
   }

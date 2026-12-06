@@ -1,3 +1,7 @@
+import ManagedModelCatalog from 'src/components/ai/ManagedModelCatalog.vue';
+import { useAIModelsStore } from 'src/stores/ai-models';
+import { BillingService } from 'src/services/billing-service';
+import { listManagedModels } from '../../worker/managed-models';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick } from 'vue';
 import type { App } from 'vue';
@@ -88,6 +92,72 @@ describe('CreditsPill & InsufficientCreditsDialog UI', () => {
     expect(btn?.textContent).toContain('100 cr · ~6 ch');
   });
 
+  it('previews all six managed models, shows actual wallet access, and adds distinct presets once', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore(pinia);
+    const credits = useCreditsStore(pinia);
+    const models = useAIModelsStore(pinia);
+    models.isLoaded = true;
+    const catalog = listManagedModels();
+    vi.spyOn(BillingService, 'getManagedModels').mockResolvedValue(catalog);
+    app = createApp({ setup: () => () => h(ManagedModelCatalog) });
+    app
+      .use(pinia)
+      .use(createI18n({ legacy: false, locale: 'en-US', messages }))
+      .use(PrimeVue)
+      .mount(document.body.appendChild(document.createElement('div')));
+    await flush();
+    const rows = () => [...document.querySelectorAll<HTMLLIElement>('.managed-catalog li')];
+    expect(rows().map((row) => row.querySelector('strong')?.textContent)).toEqual(
+      catalog.map((model) => model.name),
+    );
+    expect(rows()[0]?.querySelector('button')).toBeNull();
+    credits.applyWalletSnapshot({
+      starterBalanceMicro: 100_000,
+      subBalanceMicro: 0,
+      topupBalanceMicro: 0,
+      availableForStandardMicro: 0,
+      availableForStarterModelsMicro: 100_000,
+      activeHoldsMicro: 0,
+      frozen: false,
+      subExpiresAt: 0,
+      trialClaimedAt: 1,
+      referralCode: null,
+    });
+    auth.user = {
+      id: 'reader',
+      email: 'reader@example.com',
+      displayName: 'Reader',
+      plan: 'free',
+      createdAt: 1,
+    };
+    await flush();
+    expect(rows()[0]?.textContent).toContain('Unlocked');
+    expect(rows().at(-1)?.textContent).toContain('Paid credits only');
+    const first = rows()[0]!.querySelector('button')!;
+    first.click();
+    first.click();
+    await vi.waitFor(() => expect(first.disabled).toBe(true));
+    await flush();
+    const second = rows().at(-1)!.querySelector('button')!;
+    await vi.waitFor(() => expect(second.disabled).toBe(false));
+    second.click();
+    await vi.waitFor(() => expect(models.models).toHaveLength(2));
+    expect(models.models.map((m) => m.model)).toEqual([catalog[0]!.id, catalog.at(-1)!.id]);
+    expect(models.getDefaultModelForTask('translation')?.model).toBe(catalog[0]!.id);
+    credits.applyWalletSnapshot({
+      ...credits.wallet!,
+      topupBalanceMicro: 5000,
+      availableForStandardMicro: 5000,
+    });
+    await flush();
+    expect(rows().at(-1)?.textContent).toContain('Unlocked');
+    credits.applyWalletSnapshot({ ...credits.wallet!, frozen: true });
+    await flush();
+    expect(rows()[0]?.textContent).toContain('Managed AI access paused');
+  });
+
   it('shows starter-only model mismatch guidance in InsufficientCreditsDialog', async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
@@ -130,5 +200,21 @@ describe('CreditsPill & InsufficientCreditsDialog UI', () => {
     expect(dialogText).toContain('Not enough managed AI credits');
     expect(dialogText).toContain('anthropic/claude-sonnet-4');
     expect(dialogText).toContain('100');
+    creditsStore.handleBillingError({
+      code: 'AI_INSUFFICIENT_CREDITS',
+      message: '',
+      starterEligible: true,
+      requiredMicro: 1600,
+      balance: {
+        ...creditsStore.wallet!,
+        activeHoldsMicro: 99_500,
+        availableForStarterModelsMicro: 500,
+      },
+    });
+    await flush();
+    const held = document.querySelector('.p-dialog')?.textContent;
+    expect(held).toContain('1.6 credits');
+    expect(held).toContain('0.5 available');
+    expect(held).toContain('99.5');
   });
 });

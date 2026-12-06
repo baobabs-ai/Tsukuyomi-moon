@@ -466,22 +466,29 @@ describe('Sign-out, saved Cloud Sync choice, delete-library and local wipe', () 
     ).toBe(false);
   });
 
-  it('switching accounts wipes the previous account and reloads with a notice', async () => {
-    const { authStore } = await signInAlice();
-    await useBooksStore().addBook(makeNovel('book-1', 'Alice book'));
-    const reload = vi.spyOn(authRuntime, 'reload').mockImplementation(() => undefined);
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      jsonRes({
-        user: { ...alice, id: 'user-bob', email: 'bob@example.com' },
-        providers: { google: false },
-      }),
-    );
-    const res = await authStore.login({ email: 'bob@example.com', password: 'Password123!' });
-    expect(res).toEqual({ ok: true, reloading: true });
-    expect(useBooksStore().books).toHaveLength(0);
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(consumeAuthNotice()).toBe('account-switched');
-  });
+  it.each([false, true])(
+    'switching accounts reloads with the appropriate notice (signup %s)',
+    async (signup) => {
+      const { authStore } = await signInAlice();
+      await useBooksStore().addBook(makeNovel('book-1', 'Alice book'));
+      const reload = vi.spyOn(authRuntime, 'reload').mockImplementation(() => undefined);
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        jsonRes({
+          user: { ...alice, id: 'user-bob', email: 'bob@example.com' },
+          providers: { google: false },
+          ...(signup ? { trialGranted: false } : {}),
+        }),
+      );
+      const res = await authStore[signup ? 'register' : 'login']({
+        email: 'bob@example.com',
+        password: 'Password123!',
+      });
+      expect(res).toEqual({ ok: true, reloading: true });
+      expect(useBooksStore().books).toHaveLength(0);
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(consumeAuthNotice()).toBe(signup ? 'account-switched-no-trial' : 'account-switched');
+    },
+  );
 
   it('strips oversized (>64 KiB) inline base64 covers from Cloud Sync payloads while keeping HTTPS and small thumbnails', () => {
     const hugeBase64 = `data:image/png;base64,${'A'.repeat(MAX_CLOUD_INLINE_COVER_BYTES + 128)}`;

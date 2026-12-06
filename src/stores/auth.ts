@@ -22,7 +22,7 @@ export const AUTH_NOTICE_STORAGE_KEY = 'saltedfish-auth-notice';
 const APP_STORAGE_PREFIXES = ['tsukuyomi-', 'luna-', 'saltedfish-'] as const;
 
 export type AuthDialogMode = 'login' | 'register' | 'account';
-export type AuthNotice = 'signed-out' | 'account-switched';
+export type AuthNotice = 'signed-out' | 'account-switched' | 'account-switched-no-trial';
 
 /** Indirection so tests can observe the hard reload instead of navigating jsdom. */
 export const authRuntime = {
@@ -71,7 +71,11 @@ export function consumeAuthNotice(): AuthNotice | null {
     if (typeof sessionStorage === 'undefined') return null;
     const notice = sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY);
     sessionStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
-    return notice === 'signed-out' || notice === 'account-switched' ? notice : null;
+    return notice === 'signed-out' ||
+      notice === 'account-switched' ||
+      notice === 'account-switched-no-trial'
+      ? notice
+      : null;
   } catch {
     return null;
   }
@@ -173,7 +177,7 @@ export const useAuthStore = defineStore('auth', {
      */
     async activateCloudForUser(
       user: AuthUser,
-      options: { explicitSignIn: boolean },
+      options: { explicitSignIn: boolean; trialDenied?: boolean },
     ): Promise<{ switchedAccount: boolean }> {
       const settingsStore = useSettingsStore();
       if (!settingsStore.isLoaded) await settingsStore.loadSettings();
@@ -205,7 +209,7 @@ export const useAuthStore = defineStore('auth', {
           : {}),
       });
       writeStoredOwner(user.id);
-      if (switchedAccount) reloadWithNotice('account-switched');
+      if (switchedAccount) reloadWithNotice(options.trialDenied ? 'account-switched-no-trial' : 'account-switched');
       return { switchedAccount };
     },
 
@@ -283,6 +287,7 @@ export const useAuthStore = defineStore('auth', {
         this.user = res.user;
         const { switchedAccount } = await this.activateCloudForUser(res.user, {
           explicitSignIn: true,
+          trialDenied: res.trialGranted === false,
         });
         if (switchedAccount) return { ok: true, reloading: true };
         this.dialogMode = 'account';

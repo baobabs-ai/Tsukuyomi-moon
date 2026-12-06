@@ -31,6 +31,7 @@ async function mount(models: Partial<AIModel>[] = []) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAIModelsStore().models = models as AIModel[];
+  useAIModelsStore().isLoaded = true;
   let context!: ReturnType<typeof provideAIPage>;
   app = createApp({
     setup() {
@@ -48,6 +49,38 @@ async function mount(models: Partial<AIModel>[] = []) {
 }
 
 describe('AI 模型页页头（桌面与平板共用）', () => {
+  it('groups same-origin managed presets separately and allows assigning a second one', async () => {
+    const context = await mount([
+      {
+        id: 'own',
+        name: 'My key',
+        provider: 'openai',
+        model: 'gpt-4.1',
+        enabled: true,
+        isDefault: NO_DEFAULTS,
+      },
+      {
+        id: 'deep',
+        name: 'Managed editor',
+        provider: 'openai',
+        baseUrl: '/api/managed-ai/v1',
+        model: 'openai/gpt-4.1',
+        enabled: true,
+        isDefault: NO_DEFAULTS,
+      },
+    ]);
+    expect(context.providerGroups.value.map((g) => g.label)).toEqual([
+      'OpenAI',
+      'Salted Fish Managed',
+    ]);
+    expect(context.getTaskRoutingOptions('proofreading')).toContainEqual({
+      value: 'deep',
+      label: 'Salted Fish Managed · Managed editor',
+    });
+    await context.setTaskRoutingModelId('proofreading', 'deep');
+    expect(context.getTaskRoutingSelectValue('proofreading')).toBe('deep');
+  });
+
   it('标题、说明与统计：模型总数 / 已启用 / 已配置的任务路由', async () => {
     const context = await mount([
       { id: 'a', name: 'A', provider: 'openai', model: 'm', enabled: true, isDefault: NO_DEFAULTS },

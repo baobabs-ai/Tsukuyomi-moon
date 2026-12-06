@@ -12,7 +12,7 @@
 
     <!-- CORS 代理（仅浏览器模式显示） -->
     <div
-      v-if="isBrowser"
+      v-if="isBrowser && !managed"
       class="flex items-center justify-between py-3 px-3 bg-white/5 rounded-lg border border-white/10"
     >
       <div>
@@ -81,8 +81,11 @@
       }}</small>
     </div>
 
-    <!-- 提供商 -->
-    <div class="space-y-2">
+    <div v-if="managed" class="space-y-1">
+      <strong>{{ t('aiUi.managedProvider') }}</strong>
+      <p class="text-xs text-moon/70">{{ t('aiUi.managedNoKeyNeeded') }}</p>
+    </div>
+    <div v-else class="space-y-2">
       <label :for="`${idPrefix}-provider`" class="block text-sm font-medium text-moon/90">{{
         t('aiUi.provider')
       }}</label>
@@ -98,7 +101,7 @@
     </div>
 
     <!-- API Key -->
-    <div class="space-y-2">
+    <div v-if="!managed" class="space-y-2">
       <label :for="`${idPrefix}-apiKey`" class="block text-sm font-medium text-moon/90"
         >API Key *</label
       >
@@ -114,7 +117,7 @@
     </div>
 
     <!-- 基础地址（Gemini 不需要；Anthropic 可选，留空用官方地址） -->
-    <div v-if="formData.provider !== 'gemini'" class="space-y-2">
+    <div v-if="!managed && formData.provider !== 'gemini'" class="space-y-2">
       <label :for="`${idPrefix}-baseUrl`" class="block text-sm font-medium text-moon/90">{{
         requiresBaseUrl(formData.provider) ? t('aiUi.baseUrlRequired') : t('aiUi.baseUrlOptional')
       }}</label>
@@ -139,13 +142,14 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
 import ToggleSwitch from 'primevue/toggleswitch';
 import Slider from 'primevue/slider';
 import type { AIProvider } from 'src/services/ai/types/ai-model';
 import { requiresBaseUrl } from 'src/services/ai/types/ai-model';
+import { isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
 import { AI_MODEL_FORM_KEY } from './ai-model-form-types';
 const { t } = useI18n();
 
@@ -155,6 +159,7 @@ defineProps<{
 
 // 通过 provide/inject 取得共享表单状态（避免 prop 突变告警）
 const { formData, formErrors, idPrefix } = inject(AI_MODEL_FORM_KEY)!;
+const managed = computed(() => isManagedAiBaseUrl(formData.value.baseUrl));
 
 // 提供商选项
 const providerOptions = [

@@ -1,3 +1,5 @@
+import { isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
+import type { ManagedModelInfo } from 'src/services/billing-service';
 import type { AIProvider } from 'src/services/ai/types/ai-model';
 import type { AIServiceConfig, ModelInfo } from 'src/services/ai/types/ai-service';
 import { normalizeBaseUrl } from 'src/services/ai/providers/ai-sdk/messages';
@@ -76,7 +78,7 @@ type ListConfig = Pick<
 >;
 
 interface ModelList {
-  data?: { id: string; owned_by?: string }[];
+  data?: (Pick<ManagedModelInfo, 'id'> & Partial<ManagedModelInfo>)[];
   models?: { name: string; displayName?: string; supportedGenerationMethods?: string[] }[];
 }
 
@@ -167,13 +169,22 @@ export async function listModels(provider: AIProvider, config: ListConfig): Prom
   );
   if (!response.ok) await listFailed(response, secrets);
   const data = (await response.json()) as ModelList;
-  if (provider === 'openai')
+  if (provider === 'openai') {
+    const managed = isManagedAiBaseUrl(config.baseUrl);
     return (data.data ?? []).map((model) => ({
       id: model.id,
-      name: model.id,
-      displayName: model.id,
+      name: managed && model.name ? model.name : model.id,
+      displayName: managed && model.name ? model.name : model.id,
+      ...(managed && model.tier
+        ? {
+            tier: model.tier,
+            recommendedFor: model.recommendedFor,
+            starterEligible: model.starterEligible,
+          }
+        : {}),
       ...(model.owned_by ? { ownedBy: model.owned_by } : {}),
     }));
+  }
   return (data.models ?? [])
     .filter((model) => model.supportedGenerationMethods?.includes('generateContent'))
     .map((model) => ({

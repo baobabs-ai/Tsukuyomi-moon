@@ -13,15 +13,18 @@ import {
   getStoredReferralCode,
 } from 'src/utils/referral';
 import { AuthService } from 'src/services/auth-service';
+import { useAIModelsStore } from 'src/stores/ai-models';
+import { useCreditsStore } from 'src/stores/credits';
 import { useAuthStore } from 'src/stores/auth';
 import AuthDialog from 'src/components/auth/AuthDialog.vue';
 
 const toastAddSpy = vi.fn();
+const sync = vi.fn();
 vi.mock('src/composables/useToastHistory', () => ({
   useToastWithHistory: () => ({ add: toastAddSpy }),
 }));
 vi.mock('src/composables/useGistUploadWithConflictCheck', () => ({
-  useGistSync: () => ({ sync: vi.fn().mockResolvedValue(undefined), syncWithResult: vi.fn() }),
+  useGistSync: () => ({ sync, syncWithResult: vi.fn() }),
 }));
 vi.mock('src/composables/useSyncPendingChanges', () => ({
   useSyncPendingChanges: () => ({ pendingCount: 0, hasPendingChanges: false }),
@@ -178,67 +181,96 @@ describe('Referral capture, Turnstile signup & AuthDialog registration', () => {
     });
   });
 
-  it('clears stored referralCode and displays registered toast even after register() flips authStore to authenticated account mode', async () => {
-    captureReferralCodeFromUrl('?ref=WELCOME88');
+  it.each([true, false])(
+    'explains signup and starter eligibility after account-mode transition (grant %s)',
+    async (trialGranted) => {
+      captureReferralCodeFromUrl('?ref=WELCOME88');
 
-    const pinia = createPinia();
-    setActivePinia(pinia);
-    const authStore = useAuthStore(pinia);
-    authStore.providers = { google: false, turnstileSiteKey: null };
-    authStore.dialogMode = 'register';
-    authStore.dialogVisible = true;
+      const pinia = createPinia();
+      setActivePinia(pinia);
+      const authStore = useAuthStore(pinia);
+      const models = useAIModelsStore(pinia);
+      models.isLoaded = true;
+      const credits = useCreditsStore(pinia);
+      const available = trialGranted ? 100000 : 0;
+      vi.spyOn(credits, 'refreshBalance').mockResolvedValue({
+        starterBalanceMicro: available,
+        availableForStarterModelsMicro: available,
+        subBalanceMicro: 0,
+        subExpiresAt: 0,
+        topupBalanceMicro: 0,
+        activeHoldsMicro: 0,
+        availableForStandardMicro: 0,
+        frozen: false,
+        trialClaimedAt: null,
+        referralCode: null,
+      });
+      let modelsAtFirstSync: string[] | undefined;
+      sync.mockImplementationOnce(() => {
+        modelsAtFirstSync = models.models.map((m) => m.model);
+      });
+      authStore.providers = { google: false, turnstileSiteKey: null };
+      authStore.dialogMode = 'register';
+      authStore.dialogVisible = true;
 
-    vi.spyOn(authStore, 'register').mockImplementationOnce(() => {
-      // Mirrors real completeAuth(): sets user and switches dialogMode to 'account' before resolving
-      authStore.user = {
-        id: 'u-reg',
-        email: 'newbie@example.com',
-        displayName: 'Newbie',
-        plan: 'free',
-        createdAt: 1_700_000_000_000,
-      };
-      authStore.dialogMode = 'account';
-      return Promise.resolve({ ok: true, trialGranted: true });
-    });
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({}), { status: 404 }),
-    );
+      vi.spyOn(authStore, 'register').mockImplementationOnce(() => {
+        // Mirrors real completeAuth(): sets user and switches dialogMode to 'account' before resolving
+        authStore.user = {
+          id: 'u-reg',
+          email: 'newbie@example.com',
+          displayName: 'Newbie',
+          plan: 'free',
+          createdAt: 1_700_000_000_000,
+        };
+        authStore.dialogMode = 'account';
+        return Promise.resolve({ ok: true, trialGranted });
+      });
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(JSON.stringify({}), { status: 404 }),
+      );
 
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
-    });
-    await router.push('/');
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
+      });
+      await router.push('/');
 
-    app = createApp({ setup: () => () => h(AuthDialog) });
-    app
-      .use(pinia)
-      .use(createI18n({ legacy: false, locale: 'en-US', messages }))
-      .use(router)
-      .use(PrimeVue)
-      .mount(document.body.appendChild(document.createElement('div')));
-    await flush();
+      app = createApp({ setup: () => () => h(AuthDialog) });
+      app
+        .use(pinia)
+        .use(createI18n({ legacy: false, locale: 'en-US', messages }))
+        .use(router)
+        .use(PrimeVue)
+        .mount(document.body.appendChild(document.createElement('div')));
+      await flush();
 
-    const dialog = document.querySelector('.p-dialog')!;
-    const emailInput = dialog.querySelector<HTMLInputElement>('#auth-email')!;
-    const passwordInput = dialog.querySelector<HTMLInputElement>('#auth-password')!;
-    emailInput.value = 'newbie@example.com';
-    emailInput.dispatchEvent(new Event('input', { bubbles: true }));
-    passwordInput.value = 'secret1234';
-    passwordInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await flush();
+      const dialog = document.querySelector('.p-dialog')!;
+      const emailInput = dialog.querySelector<HTMLInputElement>('#auth-email')!;
+      const passwordInput = dialog.querySelector<HTMLInputElement>('#auth-password')!;
+      emailInput.value = 'newbie@example.com';
+      emailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      passwordInput.value = 'secret1234';
+      passwordInput.dispatchEvent(new Event('input', { bubbles: true }));
+      await flush();
 
-    dialog
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await flush();
+      dialog
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
 
-    expect(getStoredReferralCode()).toBeNull();
-    expect(toastAddSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        severity: 'success',
-        summary: messages['en-US'].authUi.registeredSummary,
-      }),
-    );
-  });
+      await vi.waitFor(() =>
+        expect(modelsAtFirstSync).toEqual(trialGranted ? ['google/gemini-3.6-flash'] : []),
+      );
+      expect(getStoredReferralCode()).toBeNull();
+      expect(toastAddSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'success',
+          summary: messages['en-US'].authUi.registeredSummary,
+          detail: trialGranted
+            ? expect.stringContaining('Newbie')
+            : messages['en-US'].authUi.noStarterGrant,
+        }),
+      );
+    },
+  );
 });

@@ -19,7 +19,7 @@
       :options="modelOptions"
       optionLabel="label"
       optionValue="value"
-      :editable="true"
+      :editable="!managed"
       :loading="isLoadingModels"
       :placeholder="t('aiUi.modelPlaceholder')"
       class="w-full"
@@ -29,7 +29,16 @@
     >
       <template #option="slotProps">
         <div class="flex flex-col">
-          <span class="font-medium">{{ slotProps.option.label }}</span>
+          <span class="flex items-center gap-2 font-medium"
+            >{{ slotProps.option.label }}
+            <Tag
+              v-if="managed && slotProps.option.model.tier"
+              :value="t(tierLabels[slotProps.option.model.tier as keyof typeof tierLabels])"
+            />
+            <small v-if="managed && slotProps.option.model.recommendedFor">{{
+              t(roleLabels[slotProps.option.model.recommendedFor as keyof typeof roleLabels])
+            }}</small>
+          </span>
           <span
             v-if="slotProps.option.value !== slotProps.option.label"
             class="text-xs text-moon/60"
@@ -53,6 +62,9 @@ import Button from 'primevue/button';
 import Select from 'primevue/select';
 import type { ModelInfo } from 'src/services/ai/types/ai-service';
 import { requiresBaseUrl } from 'src/services/ai/types/ai-model';
+import { isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
+import { tierLabels, roleLabels } from 'src/components/ai/managed-model-labels';
+import Tag from 'primevue/tag';
 import { AI_MODEL_FORM_KEY } from './ai-model-form-types';
 const { t } = useI18n();
 
@@ -68,6 +80,7 @@ const emit = defineEmits<{
 
 // 通过 provide/inject 取得共享表单状态（避免 prop 突变告警）
 const { formData, formErrors, idPrefix } = inject(AI_MODEL_FORM_KEY)!;
+const managed = computed(() => isManagedAiBaseUrl(formData.value.baseUrl));
 
 // PrimeVue 的 editable + filter 会在文字键处理里强制聚焦筛选框。
 // 只拦截模型输入的文字/输入法按键传播，原生输入和下拉导航仍正常执行。
@@ -85,7 +98,7 @@ const keepModelInputFocus = (event: KeyboardEvent): void => {
 // 刷新可用模型列表的前置条件：有 API Key，且需要地址的提供商必须有 baseUrl
 const canRefreshModels = computed(() => {
   return (
-    !!formData.value.apiKey?.trim() &&
+    (managed.value || !!formData.value.apiKey?.trim()) &&
     (!requiresBaseUrl(formData.value.provider) || !!formData.value.baseUrl?.trim())
   );
 });

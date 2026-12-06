@@ -6,7 +6,7 @@ Common questions about using Salted Fish Translator.
 
 Salted Fish Translator supports both **Managed AI Credits** (zero API setup) and **Bring Your Own Key (BYOK)** — and you can switch or mix them anytime under **AI Models**:
 
-- **Free 5-Chapter Starter Trial (100 credits):** Every newly registered account receives **100 free starter credits** (~5+ chapters in Fast Mode — no credit card required). Starter credits work on our curated Fast Mode starter models (`Gemini 2.5 Flash`, `DeepSeek Chat v3`, `GPT-4.1 mini`).
+- **Starter trial** — Eligible signups receive **100 starter credits**. In **AI models**, the Managed AI catalog shows which models accept starter credits. The number of chapters you can translate depends on their length and the model you choose.
 - **BYOK (always free):** Connect your own OpenAI, Google Gemini, Anthropic, DeepSeek, or custom OpenAI-compatible API key. BYOK keys stay on your device's IndexedDB and are never uploaded to Salted Fish Cloud Sync.
 
 ## What plans and non-expiring top-up packs are available? {#faq-plans-topups}

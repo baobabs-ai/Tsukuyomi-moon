@@ -253,10 +253,18 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
 
   describe('OpenRouter Managed AI Proxy & Billing API', () => {
     it('serves curated models and enforces auth, allowlist (400), starter/balance (402), and freeze (403)', async () => {
-      // Unauthenticated rejected with 401
+      // Catalog metadata is public. Wallets and completions still require a session.
       expect((await handleWorkerRequest(apiRequest('/api/billing/balance'), env)).status).toBe(401);
+      expect((await handleWorkerRequest(apiRequest('/api/managed-ai/v1/models'), env)).status).toBe(
+        200,
+      );
       expect(
-        (await handleWorkerRequest(apiRequest('/api/managed-ai/v1/models'), env)).status,
+        (
+          await handleWorkerRequest(
+            apiRequest('/api/managed-ai/v1/chat/completions', { method: 'POST' }),
+            env,
+          )
+        ).status,
       ).toBe(401);
 
       const user = await registerUser('reader@example.com', { ip: '198.51.100.20' });
@@ -272,12 +280,12 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
         data: Array<{ id: string; starterEligible: boolean; tier: string }>;
       };
       expect(modelsJson.object).toBe('list');
-      expect(modelsJson.data.some((m) => m.id === 'google/gemini-2.5-flash' && m.starterEligible)).toBe(
-        true,
-      );
-      expect(modelsJson.data.some((m) => m.id === 'google/gemini-2.5-pro' && !m.starterEligible)).toBe(
-        true,
-      );
+      expect(
+        modelsJson.data.some((m) => m.id === 'google/gemini-3.6-flash' && m.starterEligible),
+      ).toBe(true);
+      expect(
+        modelsJson.data.some((m) => m.id === 'google/gemini-4-hydrogen' && !m.starterEligible),
+      ).toBe(true);
 
       // Non-allowlisted model -> 400 MODEL_NOT_ALLOWED
       const badModelRes = await handleWorkerRequest(
@@ -430,6 +438,97 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       expect(ledgerJson.entries[0]?.totalDeltaMicro).toBe(-5_400);
       expect(ledgerJson.entries[1]?.kind).toBe('starter_grant');
       expect(ledgerJson.entries[1]?.totalDeltaMicro).toBe(100_000);
+    });
+
+    it('uses the tighter of two output limits, including a request shorter than the usual floor', async () => {
+      const user = await registerUser('short-reply@example.com');
+      const { ctx, flush } = createAwaitableCtx();
+      const upstream = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(Response.json({ choices: [], usage: { cost: 0 } }));
+      const result = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'openai/gpt-4.1-mini',
+            messages: [{ role: 'user', content: 'Hello' }],
+            max_tokens: 7,
+            max_completion_tokens: 512,
+          },
+        }),
+        env,
+        ctx,
+      );
+      expect(result.status).toBe(200);
+      const body = JSON.parse(upstream.mock.calls[0]![1]?.body as string);
+      expect(body.max_completion_tokens).toBe(7);
+      expect(body.max_tokens).toBeUndefined();
+      await flush();
+    });
+
+    it('fits the forwarded output to spendable credit and releases it on a provider error', async () => {
+      const user = await registerUser('small-wallet@example.com');
+      const ledger = env.CREDIT_LEDGER!.getByName(user.userId);
+      const { ctx, flush } = createAwaitableCtx();
+      await ledger.reserveHold({
+        holdId: 'other-request',
+        estimatedMicro: 97_000,
+        model: 'openai/gpt-4.1-mini',
+        starterEligible: true,
+      });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        Response.json(
+          {
+            error: {
+              code: 400,
+              message: 'private user text',
+              metadata: { raw: 'secret upstream payload' },
+            },
+          },
+          { status: 400, headers: { 'x-request-id': 'req-12345' } },
+        ),
+      );
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const send = () =>
+        handleWorkerRequest(
+          apiRequest('/api/managed-ai/v1/chat/completions', {
+            method: 'POST',
+            cookie: user.cookie,
+            body: {
+              model: 'openai/gpt-4.1-mini',
+              messages: [{ role: 'user', content: 'hello' }],
+              reasoning_effort: 'low',
+            },
+          }),
+          env,
+          ctx,
+        );
+      expect((await send()).status).toBe(400);
+      const forwarded = JSON.parse(fetchSpy.mock.calls[0]![1]?.body as string);
+      expect(forwarded.max_tokens).toBeGreaterThanOrEqual(256);
+      expect(forwarded.max_tokens).toBeLessThan(8192);
+      expect(Math.ceil(1.35 * (80 * 0.4 + forwarded.max_tokens * 1.6))).toBeLessThanOrEqual(3000);
+      expect(forwarded.reasoning_effort).toBeUndefined();
+      await flush();
+      expect(JSON.stringify(log.mock.calls)).toContain('req-12345');
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(
+        /private user text|secret upstream payload/,
+      );
+      expect((await ledger.getBalance()).activeHoldsMicro).toBe(97_000);
+      await ledger.reserveHold({
+        holdId: 'another-request',
+        estimatedMicro: 2500,
+        model: 'openai/gpt-4.1-mini',
+        starterEligible: true,
+      });
+      const denied = await send();
+      expect(denied.status).toBe(402);
+      expect(await denied.json()).toMatchObject({
+        requiredMicro: 1000,
+        balance: { availableForStarterModelsMicro: 500 },
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
     it('settles non-streaming completions, releases holds on upstream errors (preserving Retry-After), and never leaks upstream 402 as user 402', async () => {
@@ -689,17 +788,17 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       const sentBody = JSON.parse(
         (fetchSpy.mock.calls[0]![1] as RequestInit).body as string,
       ) as Record<string, unknown>;
-      expect(sentBody.model).toBe('google/gemini-2.5-flash');
+      expect(sentBody.model).toBe('google/gemini-3.6-flash');
       expect(sentBody.temperature).toBe(0.4);
+      expect(sentBody.provider).toEqual({ max_price: { prompt: '0.75', completion: '3.75' } });
       expect(sentBody.reasoning_effort).toBe('low');
-      expect(sentBody.max_tokens).toBe(32_768);
+      expect(sentBody.max_tokens).toBeUndefined();
       expect(sentBody.max_completion_tokens).toBe(32_768);
       for (const forbidden of [
         'models',
         'plugins',
         'preset',
         'route',
-        'provider',
         'transforms',
         'n',
         'web_search_options',

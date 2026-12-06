@@ -10,7 +10,7 @@
         :label="t('aiUi.add')"
         icon="pi pi-plus"
         class="ma-header-add"
-        :aria-label="t('aiUi.addModel')"
+        :aria-label="t('aiUi.addByok')"
         @click="ctx.addModel"
       />
     </header>
@@ -34,14 +34,7 @@
           <h2 id="ma-empty-title">{{ t('aiUi.connectFirst') }}</h2>
           <p class="ma-empty-description">{{ t('aiUi.emptyHint') }}</p>
           <Button
-            v-if="ctx.canAddManagedModel.value"
-            :label="t('aiUi.addManagedModel')"
-            icon="pi pi-sparkles"
-            class="ma-empty-add"
-            @click="ctx.addManagedModel"
-          />
-          <Button
-            :label="t('aiUi.addModel')"
+            :label="t('aiUi.addByok')"
             icon="pi pi-plus"
             class="ma-empty-add"
             @click="ctx.addModel"
@@ -78,15 +71,6 @@
               t('aiUi.itemsCount', { count: ctx.aiModels.value.length })
             }}</span>
           </div>
-          <Button
-            v-if="ctx.canAddManagedModel.value"
-            :label="t('aiUi.addManagedModel')"
-            icon="pi pi-sparkles"
-            size="small"
-            outlined
-            class="mb-3 w-full"
-            @click="ctx.addManagedModel"
-          />
           <div class="ma-providers">
             <section
               v-for="group in ctx.providerGroups.value"
@@ -124,13 +108,12 @@
                   <span class="ma-model-main">
                     <span class="ma-model-name">{{ model.name }}</span>
                     <span class="ma-model-meta" :title="model.model">
-                      {{
-                        ctx.isManagedModel(model)
-                          ? `${t('aiUi.managedCreditsBadge')} · ${model.model}`
-                          : model.model
-                      }}
+                      {{ model.model }}
                     </span>
                   </span>
+                  <span v-if="ctx.isManagedModel(model)" class="ma-badge">{{
+                    t('aiUi.managedCreditsBadge')
+                  }}</span>
                   <span :class="badgeClass(model)">{{ badgeText(model) }}</span>
                   <i class="pi pi-chevron-right ma-chevron" aria-hidden="true" />
                 </button>
@@ -163,6 +146,8 @@
         </section>
       </template>
 
+      <ManagedModelCatalog />
+
       <p class="ma-privacy">
         <i class="pi pi-lock" aria-hidden="true" />
         <span>{{ t('aiUi.byokHint') }}</span>
@@ -174,6 +159,7 @@
 </template>
 
 <script setup lang="ts">
+import ManagedModelCatalog from 'src/components/ai/ManagedModelCatalog.vue';
 import { useI18n } from 'vue-i18n';
 
 import Button from 'primevue/button';

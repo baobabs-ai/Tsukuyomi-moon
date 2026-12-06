@@ -1,6 +1,8 @@
 import { describe, expect, it, mock, beforeEach } from 'bun:test';
 import './setup';
 import { aiModelService } from '../services/ai-model-service';
+import { getDB } from '../utils/indexed-db';
+import { createDefaultManagedAIModel } from '../services/ai/core/managed-ai';
 import type { AIModel } from '../services/ai/types/ai-model';
 
 describe('AIModelService', () => {
@@ -21,6 +23,33 @@ describe('AIModelService', () => {
 
     const model = await aiModelService.getModel('1');
     expect(model).toEqual(mockModel as unknown as AIModel);
+  });
+
+  it('migrates saved managed IDs without altering custom names, task configuration or BYOK', async () => {
+    const managed = createDefaultManagedAIModel({
+      id: 'old',
+      name: 'My editor',
+      modelId: 'google/gemini-2.5-pro',
+    });
+    const byok = {
+      ...managed,
+      id: 'own',
+      apiKey: 'local-test',
+      baseUrl: 'https://openrouter.ai/api/v1',
+    };
+    const db = await getDB();
+    await db.put('ai-models', managed);
+    await db.put('ai-models', byok);
+    expect(await aiModelService.getModel(managed.id)).toEqual({
+      ...managed,
+      model: 'google/gemini-4-hydrogen',
+    });
+    expect(await aiModelService.getAllModels()).toContainEqual(byok);
+    expect(await db.get('ai-models', managed.id)).toEqual({
+      ...managed,
+      model: 'google/gemini-4-hydrogen',
+    });
+    expect(await db.get('ai-models', byok.id)).toEqual(byok);
   });
 
   it('should save a model', async () => {

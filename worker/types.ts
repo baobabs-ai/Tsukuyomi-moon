@@ -94,6 +94,7 @@ export interface WalletSnapshot {
 export interface ReserveHoldInput {
   holdId: string;
   estimatedMicro: number;
+  minimumMicro?: number;
   model: string;
   starterEligible: boolean;
   ttlMs?: number;
@@ -205,6 +206,7 @@ export interface ManagedModelDto {
   owned_by: string;
   name: string;
   tier: ManagedModelTier;
+  supportsReasoning: boolean;
   starterEligible: boolean;
   maxInputMicroPerM: number;
   maxOutputMicroPerM: number;

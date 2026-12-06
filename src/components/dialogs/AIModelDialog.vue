@@ -626,7 +626,10 @@ watch(
       </div>
 
       <!-- 高级选项 (自定义 Headers) -->
-      <div class="space-y-4 pt-3 border-t border-white/10">
+      <div
+        v-if="!isManagedAiBaseUrl(formData.baseUrl)"
+        class="space-y-4 pt-3 border-t border-white/10"
+      >
         <div class="flex items-center justify-between mb-2">
           <label class="block text-sm font-medium text-moon/90">{{
             t('aiUi.advancedHeaders')
