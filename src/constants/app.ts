@@ -21,7 +21,7 @@ export const APP_NAME = {
   display: 'Salted Fish Translator',
   /** 描述 */
   description: {
-    en: 'AI Novel Translator',
+    en: 'AI novel translator',
     zh: 'AI 小说翻译器',
   },
 } as const;
@@ -32,8 +32,7 @@ export const APP_NAME = {
 const APP_INFO = {
   name: APP_NAME,
   description: {
-    en: 'AI Novel Translator',
+    en: 'AI novel translator',
     zh: 'AI 小说翻译器',
   },
 } as const;
-

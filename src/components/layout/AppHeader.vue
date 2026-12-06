@@ -144,7 +144,7 @@ const syncSecondaryLabel = computed<string | null>(() => {
       />
       <img :src="logoPath" :alt="APP_NAME.full" class="dsk-brand-logo" />
       <div v-if="!isPhone" class="dsk-brand-text">
-        <span class="dsk-brand-name">{{ APP_NAME.en }}</span>
+        <span class="dsk-brand-name">{{ APP_NAME.fullEn }}</span>
         <span class="dsk-brand-desc">{{ APP_NAME.description.en }}</span>
       </div>
     </div>
@@ -220,17 +220,17 @@ const syncSecondaryLabel = computed<string | null>(() => {
 .dsk-sysbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  /* 左侧 14px：36px 宽的侧栏开关中心落在 32px，与下方 4rem 侧栏的图标对齐 */
-  padding: 8px 20px 8px 14px;
-  background: rgba(8, 10, 13, 0.72);
+  gap: 10px;
+  /* 左侧 16px：侧栏开关中心与下方侧栏图标对齐 */
+  padding: 10px 24px 10px 16px;
+  background: rgba(8, 10, 13, 0.78);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--white-opacity-4);
+  border-bottom: 1px solid var(--white-opacity-6);
   flex-shrink: 0;
   position: relative;
   z-index: 20;
-  min-height: 44px;
+  min-height: 56px;
   /* 窄窗口（Electron 没有最小宽度）按宽度依次收起文字，见文件末尾的容器查询 */
   container: dsk-sysbar / inline-size;
 }
@@ -238,8 +238,9 @@ const syncSecondaryLabel = computed<string | null>(() => {
 .dsk-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-family:
+    'Inter',
     'Noto Sans SC',
     'PingFang SC',
     -apple-system,
@@ -260,38 +261,44 @@ const syncSecondaryLabel = computed<string | null>(() => {
 }
 
 .dsk-brand-logo {
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  opacity: 0.9;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  opacity: 0.96;
   flex-shrink: 0;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .dsk-brand-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  line-height: 1.1;
-  gap: 1px;
+  line-height: 1.2;
+  gap: 2px;
 }
 
 .dsk-brand-name {
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.22em;
-  color: var(--accent-silver);
-  text-transform: uppercase;
+  font-family: 'Source Serif 4', 'Noto Serif JP', 'Songti SC', serif;
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--moon-50-opacity-95, #f7f4ec);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dsk-brand-desc {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 8px;
+  font-family:
+    'Inter',
+    'Noto Sans SC',
+    'PingFang SC',
+    -apple-system,
+    sans-serif;
+  font-size: 11px;
   font-weight: 400;
-  color: rgba(174, 183, 198, 0.32);
-  letter-spacing: 0.02em;
+  color: rgba(174, 183, 198, 0.58);
+  letter-spacing: 0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -300,25 +307,25 @@ const syncSecondaryLabel = computed<string | null>(() => {
 .dsk-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .dsk-chip i {
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1;
 }
 
 .dsk-chip-label {
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 .dsk-chip-meta {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
-  opacity: 0.7;
-  padding-left: 4px;
+  opacity: 0.75;
+  padding-left: 5px;
   border-left: 1px solid currentColor;
   margin-left: 2px;
 }
@@ -410,7 +417,7 @@ const syncSecondaryLabel = computed<string | null>(() => {
 
 .dsk-sep {
   width: 1px;
-  height: 16px;
+  height: 20px;
   background: var(--white-opacity-8);
   margin: 0 4px;
 }

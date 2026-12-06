@@ -133,23 +133,24 @@ const openHelp = () => {
 .tsm-sysbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px 6px 16px;
-  background: rgba(8, 10, 13, 0.78);
+  gap: 8px;
+  padding: 8px 14px;
+  background: rgba(8, 10, 13, 0.82);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   flex-shrink: 0;
   position: relative;
   z-index: 6;
-  min-height: 32px;
+  min-height: 48px;
 }
 
 .sys-brand {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 9px;
   font-family:
+    'Inter',
     'Noto Sans SC',
     'PingFang SC',
     -apple-system,
@@ -160,27 +161,28 @@ const openHelp = () => {
 }
 
 .sys-brand img {
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
-  opacity: 0.9;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  opacity: 0.96;
   flex-shrink: 0;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .sys-brand-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  line-height: 1;
+  line-height: 1.15;
   gap: 2px;
 }
 
 .sys-brand-name {
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0.22em;
-  color: rgba(174, 183, 198, 0.85);
-  text-transform: uppercase;
+  font-family: 'Source Serif 4', 'Noto Serif JP', 'Songti SC', serif;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: rgba(247, 244, 236, 0.94);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -188,9 +190,9 @@ const openHelp = () => {
 
 .sys-brand-version {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 7px;
+  font-size: 9.5px;
   font-weight: 400;
-  color: rgba(174, 183, 198, 0.28);
+  color: rgba(174, 183, 198, 0.5);
   letter-spacing: 0.02em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -200,7 +202,7 @@ const openHelp = () => {
 .sys-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 /* Chip (icon-only default; pill variant when state is notable) */
@@ -209,18 +211,19 @@ const openHelp = () => {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 6px;
-  border-radius: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
   background: transparent;
   border: 1px solid transparent;
-  color: rgba(192, 198, 209, 0.85);
+  color: rgba(192, 198, 209, 0.88);
   font-family:
+    'Inter',
     'Noto Sans SC',
     'PingFang SC',
     -apple-system,
     sans-serif;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
   transition: all 160ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -229,7 +232,7 @@ const openHelp = () => {
 }
 
 .tsm-sys-chip i {
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1;
 }
 
@@ -312,8 +315,8 @@ const openHelp = () => {
 
 .tsm-sys-sep {
   width: 1px;
-  height: 14px;
+  height: 18px;
   background: rgba(255, 255, 255, 0.08);
-  margin: 0 2px;
+  margin: 0 3px;
 }
 </style>

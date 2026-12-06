@@ -126,12 +126,12 @@ const emit = defineEmits<{ back: [] }>();
 }
 
 .ph-title {
-  font-family: 'Noto Serif JP', 'Songti SC', serif;
+  font-family: 'Source Serif 4', 'Noto Serif JP', 'Songti SC', serif;
   font-size: 26px;
   font-weight: 600;
   color: var(--moon-50-opacity-100);
   letter-spacing: -0.015em;
-  line-height: 1.1;
+  line-height: 1.15;
   margin: 0;
 }
 

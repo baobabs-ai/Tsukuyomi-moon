@@ -149,13 +149,13 @@
   }
 
   /* 设计系统：全局统一 PrimeVue Dialog 标题排印 */
-  /* 标题用 Noto Serif JP（font-display），强调文学感；正文仍用 Noto Sans SC */
+  /* 标题用 Source Serif 4 + Noto Serif JP（font-display），与阅读站统一；正文用 Inter + Noto Sans SC */
   .p-dialog-header .p-dialog-title,
   .p-dialog-header span.p-dialog-title {
-    font-family: 'Noto Serif JP', 'Songti SC', 'STSong', 'SimSun', serif;
+    font-family: 'Source Serif 4', 'Noto Serif JP', 'Songti SC', 'STSong', 'SimSun', serif;
     font-weight: 600;
     font-size: 1.125rem;
-    letter-spacing: -0.005em;
+    letter-spacing: -0.01em;
     color: var(--moon-50);
   }
 
@@ -185,19 +185,20 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
   background: transparent;
   border: 1px solid transparent;
-  color: rgba(192, 198, 209, 0.85);
+  color: rgba(192, 198, 209, 0.88);
   font-family:
+    'Inter',
     'Noto Sans SC',
     'PingFang SC',
     -apple-system,
     sans-serif;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: all 160ms cubic-bezier(0.4, 0, 0.2, 1);

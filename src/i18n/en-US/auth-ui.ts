@@ -262,8 +262,8 @@ export default {
       pageRange: 'Showing {start}–{end} of {total}',
     },
     billing: {
-      navLabel: 'Billing & Credits',
-      title: 'Billing & Credits',
+      navLabel: 'Billing & credits',
+      title: 'Billing & credits',
       subtitle: 'Manage your subscription, non-expiring credit top-ups, and referral rewards.',
       refresh: 'Refresh',
       manageBilling: 'Manage billing',
