@@ -109,7 +109,7 @@ const sampleSummary: BillingSummaryDto = {
     referrerRewardMicro: 1_500_000,
     refereeRewardMicro: 750_000,
     vestingDays: 14,
-    minQualifyingPaymentCents: 500,
+    minQualifyingPaymentCents: 1500,
     counts: { signedUp: 2, pendingVesting: 1, granted: 3 },
     totalEarnedMicro: 4_500_000,
     referrals: [

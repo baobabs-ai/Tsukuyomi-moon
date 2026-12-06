@@ -59,6 +59,10 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
       subscriptionsRetrieve,
       invoicePaymentsList,
       client: {
+        charges: { retrieve: vi.fn() },
+        disputes: { list: vi.fn() },
+        paymentIntents: { retrieve: vi.fn() },
+        refunds: { list: vi.fn() },
         customers: { create: customersCreate },
         checkout: { sessions: { create: checkoutCreate, retrieve: checkoutRetrieve } },
         billingPortal: { sessions: { create: portalCreate } },
@@ -699,7 +703,7 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
   });
 
   describe('Referral Anti-Farming, 14-Day Vesting & Refund Cancellation', () => {
-    it('rejects same card.fingerprint farming, cancels pending referral on refund, and vests valid $5+ referrals after 14 days', async () => {
+    it('rejects same card.fingerprint farming, cancels pending referral on refund, and vests qualifying $15 top-up referrals after 14 days', async () => {
       const referrer = await registerUser('referrer@example.com', { ip: '198.51.100.40' });
       const refSummaryRes = await handleWorkerRequest(
         apiRequest('/api/billing/referrals', { cookie: referrer.cookie }),
@@ -741,8 +745,8 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
         payment_status: 'paid',
         customer: 'cus_alt_1',
         client_reference_id: altFarmer.userId,
-        amount_total: 500,
-        line_items: { data: [{ price: { id: 'price_topup_500' } }] },
+        amount_total: 1500,
+        line_items: { data: [{ price: { id: 'price_topup_1500' } }] },
         payment_intent: {
           id: 'pi_alt_farm',
           latest_charge: 'ch_alt_farm',
@@ -760,7 +764,7 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
         .get(altFarmer.userId) as { status: string };
       expect(altRefRow.status).toBe('rejected');
 
-      // 2) Second referee qualifies ($5 top-up, distinct card), then refunds -> pending referral CANCELLED!
+      // 2) Second referee qualifies ($15 top-up, distinct card), then refunds -> pending referral CANCELLED!
       const refunder = await registerUser('refunder@example.com', {
         referralCode: refCode,
         ip: '198.51.100.42',
@@ -771,8 +775,8 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
         payment_status: 'paid',
         customer: 'cus_refunder',
         client_reference_id: refunder.userId,
-        amount_total: 500,
-        line_items: { data: [{ price: { id: 'price_topup_500' } }] },
+        amount_total: 1500,
+        line_items: { data: [{ price: { id: 'price_topup_1500' } }] },
         payment_intent: {
           id: 'pi_refunder',
           latest_charge: 'ch_refunder',
@@ -797,7 +801,7 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
         id: 'evt_refunder_refund',
         object: 'event',
         type: 'charge.refunded',
-        data: { object: { id: 'ch_refunder', payment_intent: 'pi_refunder', amount: 500, amount_refunded: 500 } },
+        data: { object: { id: 'ch_refunder', payment_intent: 'pi_refunder', amount: 1500, amount_refunded: 1500 } },
       });
       expect(
         (
@@ -807,7 +811,7 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
         ).status,
       ).toBe('cancelled');
 
-      // 3) Third genuine friend pays $5 with distinct card -> pending_vesting -> vests after 14 days via maintenance!
+      // 3) Third genuine friend pays $15 with distinct card -> pending_vesting -> vests after 14 days via maintenance!
       const friend = await registerUser('goodfriend@example.com', {
         referralCode: refCode,
         ip: '198.51.100.43',
@@ -818,8 +822,8 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
         payment_status: 'paid',
         customer: 'cus_friend',
         client_reference_id: friend.userId,
-        amount_total: 500,
-        line_items: { data: [{ price: { id: 'price_topup_500' } }] },
+        amount_total: 1500,
+        line_items: { data: [{ price: { id: 'price_topup_1500' } }] },
         payment_intent: {
           id: 'pi_friend',
           latest_charge: 'ch_friend',
@@ -846,8 +850,8 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
       expect(referrerBal.topupBalanceMicro).toBe(4_700_000);
 
       const friendBal = await env.CREDIT_LEDGER!.getByName(friend.userId).getBalance();
-      // 3_200_000 ($5 top-up) + 750_000 (referee bonus) = 3_950_000 µ
-      expect(friendBal.topupBalanceMicro).toBe(3_950_000);
+      // 10_000_000 ($15 top-up) + 750_000 (referee bonus) = 10_750_000 µ
+      expect(friendBal.topupBalanceMicro).toBe(10_750_000);
 
       // Running maintenance again is idempotent (0 newly vested)
       expect((await runScheduledMaintenance(env, Date.now() + 16 * DAY_MS)).referralsVested).toBe(0);
@@ -861,6 +865,97 @@ describe('Wave 2 PR 2.2 Stripe Subscriptions, Top-Ups, Portal, Webhooks & Referr
       expect(afterSum.referrals.every((r) => !r.maskedEmail.includes('goodfriend'))).toBe(true);
       expect(afterSum.referrals.some((r) => r.maskedEmail === 'g***@example.com')).toBe(true);
     });
+
+    it.each([
+      ['reader', 999],
+      ['pro', 1999],
+    ] as const)(
+      'qualifies the first paid %s invoice after smaller top-ups',
+      async (plan, amount) => {
+        const owner = await registerUser('invite@example.com', { ip: '198.51.100.11' });
+        const { code } = (await (
+          await handleWorkerRequest(
+            apiRequest('/api/billing/referrals', { cookie: owner.cookie }),
+            env,
+          )
+        ).json()) as ReferralSummaryDto;
+        const buyer = await registerUser('reader@example.com', {
+          referralCode: code,
+          ip: '198.51.100.12',
+        });
+        const status = () =>
+          sqlite.prepare('SELECT status FROM referrals WHERE referee_user_id = ?').get(buyer.userId)
+            ?.status;
+        for (const [index, paid, price, tax] of [
+          [1, 500, 500, 0],
+          [2, 500, 500, 0],
+          [3, 1500, 1500, 1],
+        ]) {
+          const session = {
+            id: 'cs_' + index,
+            mode: 'payment',
+            customer: 'cus_friend',
+            client_reference_id: buyer.userId,
+            payment_status: 'paid',
+            currency: 'usd',
+            amount_total: paid,
+            total_details: { amount_tax: tax },
+            line_items: { data: [{ price: { id: 'price_topup_' + price } }] },
+          };
+          mockStripe.checkoutRetrieve.mockResolvedValueOnce(session);
+          expect(
+            (
+              await postSignedWebhook({
+                id: 'evt_cs_' + index,
+                object: 'event',
+                type: 'checkout.session.completed',
+                data: { object: session },
+              })
+            ).status,
+          ).toBe(200);
+          expect(status()).toBe('signed_up');
+        }
+        const start = Math.floor(Date.now() / 1000);
+        mockStripe.subscriptionsRetrieve.mockResolvedValue({
+          id: 'sub_offer',
+          customer: 'cus_friend',
+          status: 'active',
+          metadata: { userId: buyer.userId },
+          items: {
+            data: [
+              {
+                price: { id: 'price_' + plan + '_' + amount },
+                current_period_start: start,
+                current_period_end: start + 2592000,
+              },
+            ],
+          },
+        });
+        for (const paid of [0, amount]) {
+          const invoice = {
+            id: 'in_' + paid,
+            customer: 'cus_friend',
+            billing_reason: 'subscription_cycle',
+            amount_paid: paid,
+            parent: {
+              type: 'subscription_details',
+              subscription_details: { subscription: 'sub_offer' },
+            },
+          };
+          expect(
+            (
+              await postSignedWebhook({
+                id: 'evt_in_' + paid,
+                object: 'event',
+                type: 'invoice.paid',
+                data: { object: invoice },
+              })
+            ).status,
+          ).toBe(200);
+          expect(status()).toBe(paid ? 'pending_vesting' : 'signed_up');
+        }
+      },
+    );
 
     it('handles customer.subscription.updated, radar.early_fraud_warning.created, invoicePayments refund resolution, and <$5 non-qualifying referral', async () => {
       const referrer = await registerUser('ref-edge@example.com', { ip: '198.51.100.60' });

@@ -1,3 +1,5 @@
+import type { MoneyWallet } from '../shared/admin-money';
+
 /**
  * Minimal Cloudflare Workers runtime bindings + shared API DTOs.
  * Kept dependency-free so type-checking and Vitest run cleanly without extra packages.
@@ -183,6 +185,7 @@ export interface LedgerListResult {
 }
 
 export interface CreditLedgerRpc {
+  getMoneyTotals(): Promise<MoneyWallet>;
   reserveHold(input: ReserveHoldInput): Promise<ReserveHoldResult>;
   attachGenerationId(holdId: string, generationId: string): Promise<boolean>;
   settleHold(input: SettleHoldInput): Promise<SettleHoldResult>;
@@ -297,8 +300,40 @@ export interface BillingSummaryResponse {
   referrals: ReferralSummaryDto;
 }
 
+interface StripeFeeTransaction {
+  currency: string;
+  fee: number;
+}
+
+export interface StripeFeeCharge {
+  id: string;
+  currency: string;
+  amount: number;
+  amount_refunded: number;
+  disputed: boolean;
+  balance_transaction: StripeFeeTransaction | string | null;
+}
+
 /** Narrow structural interface satisfied by Stripe v23 SDK and lightweight test fakes. */
 export interface StripeBillingClient {
+  disputes: {
+    list(params: Record<string, unknown>): Promise<{
+      data: { id: string; status: string; balance_transactions: (StripeFeeTransaction & { amount: number })[] }[];
+      has_more: boolean;
+    }>;
+  };
+  charges: {
+    retrieve(id: string, params: Record<string, unknown>): Promise<StripeFeeCharge>;
+  };
+  paymentIntents: {
+    retrieve(id: string, params: Record<string, unknown>): Promise<{ latest_charge: StripeFeeCharge | string | null }>;
+  };
+  refunds: {
+    list(params: Record<string, unknown>): Promise<{
+      data: { id: string; status: string | null; amount: number; balance_transaction: StripeFeeCharge['balance_transaction'] }[];
+      has_more: boolean;
+    }>;
+  };
   customers: {
     create(params: Record<string, unknown>): Promise<{ id: string }>;
   };

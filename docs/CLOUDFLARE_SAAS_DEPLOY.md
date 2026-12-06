@@ -130,7 +130,7 @@ Only account metadata, counts, and byte usage are ever exposed by `/api/admin/*`
 
 ### 2. Apply Wave 2 D1 Migrations & Durable Object Migration
 
-Apply `0004_billing_and_referrals.sql` (trial claims, Stripe customers/subscriptions/payments, referrals, webhook deduplication) and `0005_published_novels.sql` (admin publishing records):
+Apply `0004_billing_and_referrals.sql` (trial claims, Stripe customers/subscriptions/payments, referrals, webhook deduplication), `0005_published_novels.sql` (admin publishing records) and `0006_admin_money.sql` (owner financial reporting).
 
 ```bash
 npx wrangler d1 migrations apply saltedfish-translator-db --remote
@@ -160,6 +160,6 @@ Set these secrets via `npx wrangler secret put <NAME>` (or Cloudflare Dashboard 
 ### 4. Stripe Webhook & Portal Configuration
 
 1. In Stripe Dashboard → **Developers → Webhooks**, add endpoint `https://app.saltedfishstories.com/api/webhooks/stripe` subscribing to:
-   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`, and `radar.early_fraud_warning.created`.
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`, and `radar.early_fraud_warning.created`.
 2. In Stripe Dashboard → **Settings → Billing → Customer portal**, enable subscription plan switching (Reader ↔ Pro) and cancellation so `/api/billing/portal` works end-to-end.
-3. The hourly cron (`worker/maintenance.ts`) automatically settles vested referral rewards (14 days after qualifying `$5+` payment without refund or dispute).
+3. The hourly cron (`worker/maintenance.ts`) automatically settles vested referral rewards (14 days after a paid Reader or Pro subscription or a single $15+ top-up without refund or dispute).

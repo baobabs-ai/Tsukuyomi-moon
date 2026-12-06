@@ -116,6 +116,7 @@ async function recordPaymentRow(
     invoiceId?: string | null;
     cardFingerprint?: string | null;
     kind: 'topup' | 'subscription';
+    currency: string;
     amountCents: number;
     creditsMicro: number;
     now: number;
@@ -126,8 +127,8 @@ async function recordPaymentRow(
       `INSERT OR IGNORE INTO payments (
          id, user_id, stripe_session_id, stripe_payment_intent_id, stripe_charge_id,
          stripe_invoice_id, card_fingerprint, kind, amount_cents, amount_refunded_cents,
-         credits_micro, status, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'paid', ?, ?)`,
+         credits_micro, status, created_at, updated_at, currency
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'paid', ?, ?, ?)`,
     )
     .bind(
       params.id,
@@ -142,6 +143,7 @@ async function recordPaymentRow(
       params.creditsMicro,
       params.now,
       params.now,
+      params.currency,
     )
     .run();
 }
@@ -184,6 +186,7 @@ async function handleCheckoutCompleted(
   const chargeId = extractId(piObj?.latest_charge);
   const cardFingerprint = extractCardFingerprint(piObj);
   const amountCents = Math.max(0, Number(fullSession.amount_total ?? pack.priceCents));
+  const currency = asString(fullSession.currency)?.toLowerCase() ?? 'usd';
   const paymentId = paymentIntentId ?? `cs:${sessionId}`;
 
   await env.CREDIT_LEDGER.getByName(userId).grantCredits({
@@ -202,12 +205,20 @@ async function handleCheckoutCompleted(
     chargeId,
     cardFingerprint,
     kind: 'topup',
+    currency,
     amountCents,
     creditsMicro: pack.creditsMicro,
     now,
   });
 
-  await qualifyReferralOnPayment(env, { userId, paymentId, amountCents, cardFingerprint, now });
+  const paidBeforeTax = amountCents - Number(asObj(fullSession.total_details)?.amount_tax ?? 0);
+  if (currency === 'usd') {
+    await qualifyReferralOnPayment(env, {
+      userId, paymentId, purchase: 'topup',
+      amountCents: Math.min(pack.priceCents, paidBeforeTax),
+      cardFingerprint, now,
+    });
+  }
 }
 
 function extractSubscriptionIdFromInvoice(invoice: Obj): string | null {
@@ -283,7 +294,7 @@ async function upsertSubscriptionRow(
     .run();
 }
 
-async function extractInvoicePaymentDetails(
+export async function extractInvoicePaymentDetails(
   stripe: StripeBillingClient,
   invoiceId: string,
 ): Promise<{ paymentIntentId: string | null; chargeId: string | null; cardFingerprint: string | null }> {
@@ -447,6 +458,7 @@ async function handleInvoicePaid(
     invoiceId,
     cardFingerprint: paymentMeta.cardFingerprint,
     kind: 'subscription',
+    currency: asString(invoice.currency)?.toLowerCase() ?? 'usd',
     amountCents: amountPaid,
     creditsMicro: grantedMicro,
     now,
@@ -456,6 +468,7 @@ async function handleInvoicePaid(
     await qualifyReferralOnPayment(env, {
       userId,
       paymentId,
+      purchase: plan.id,
       amountCents: amountPaid,
       cardFingerprint: paymentMeta.cardFingerprint,
       now,
@@ -616,7 +629,7 @@ async function handleChargeRefunded(
   });
 
   await env.DB.prepare(
-    'UPDATE payments SET amount_refunded_cents = ?, status = ?, updated_at = ? WHERE id = ?',
+    'UPDATE payments SET amount_refunded_cents = ?, status = ?, updated_at = ?, processing_fee_cents = NULL, fee_checked_at = 0, fee_revision = fee_revision + 1 WHERE id = ?',
   )
     .bind(amountRefunded, isFullRefund ? 'refunded' : 'partially_refunded', now, payment.id)
     .run();
@@ -698,6 +711,17 @@ async function handleDisputeClosed(
   }
 }
 
+async function refreshDisputeFees(env: WorkerEnv, stripe: StripeBillingClient, dispute: Obj) {
+  const payment = await findPaymentForCharge(
+    env.DB, stripe, extractId(dispute.charge), extractId(dispute.payment_intent),
+  );
+  if (!payment) return;
+  await env.DB.prepare(
+    `UPDATE payments SET processing_fee_cents = NULL, fee_checked_at = 0,
+     fee_revision = fee_revision + 1 WHERE id = ?`,
+  ).bind(payment.id).run();
+}
+
 async function dispatchStripeEvent(
   env: WorkerEnv,
   stripe: StripeBillingClient,
@@ -725,11 +749,19 @@ async function dispatchStripeEvent(
     case 'charge.refunded':
       await handleChargeRefunded(env, stripe, eventObj, now);
       return;
+    case 'charge.dispute.funds_withdrawn':
+    case 'charge.dispute.funds_reinstated':
+      await refreshDisputeFees(env, stripe, eventObj);
+      return;
     case 'charge.dispute.created':
+      await refreshDisputeFees(env, stripe, eventObj);
+      await handleDisputeOrFraudCreated(env, stripe, eventObj, now);
+      return;
     case 'radar.early_fraud_warning.created':
       await handleDisputeOrFraudCreated(env, stripe, eventObj, now);
       return;
     case 'charge.dispute.closed':
+      await refreshDisputeFees(env, stripe, eventObj);
       await handleDisputeClosed(env, stripe, eventObj, now);
       return;
     default:
