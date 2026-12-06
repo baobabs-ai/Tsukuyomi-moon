@@ -1,4 +1,8 @@
-import { currentManagedModelId, DEFAULT_MANAGED_MODEL_ID, MIN_MANAGED_HOLD_MICRO } from '../shared/managed-models';
+import {
+  currentManagedModelId,
+  DEFAULT_MANAGED_MODEL_ID,
+  MIN_MANAGED_HOLD_MICRO,
+} from '../shared/managed-models';
 import type { ManagedModelDto, WorkerEnv } from './types';
 
 const MICROCREDITS_PER_USD = 1_000_000;
@@ -25,16 +29,16 @@ const MANAGED_MODELS: readonly ManagedModelDto[] = [
     recommendedFor: 'fast',
   },
   {
-    id: 'deepseek/deepseek-chat-v3-0324',
+    id: 'deepseek/deepseek-v4.1-flash',
     object: 'model',
     owned_by: 'deepseek',
-    name: 'DeepSeek V3',
+    name: 'DeepSeek V4.1 Flash',
     tier: 'starter',
     starterEligible: true,
     maxInputMicroPerM: 300_000,
     maxOutputMicroPerM: 1_200_000,
     defaultMaxTokens: 8192,
-    supportsReasoning: false,
+    supportsReasoning: true,
     recommendedFor: 'fast',
   },
   {
@@ -110,7 +114,10 @@ export function resolveCostMultiplier(env: Pick<WorkerEnv, 'OPENROUTER_COST_MULT
 /** Converts OpenRouter USD cost + platform multiplier to integer microcredits without float drift. */
 export function computeBilledMicro(costUsd: number, costMultiplier: number): number {
   if (!Number.isFinite(costUsd) || costUsd <= 0) return 0;
-  return Math.max(0, Math.ceil(Number((costUsd * MICROCREDITS_PER_USD * costMultiplier).toFixed(6))));
+  return Math.max(
+    0,
+    Math.ceil(Number((costUsd * MICROCREDITS_PER_USD * costMultiplier).toFixed(6))),
+  );
 }
 
 function estimateContentChars(content: unknown): number {

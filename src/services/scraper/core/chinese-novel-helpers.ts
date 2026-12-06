@@ -60,9 +60,9 @@ export function extractCleanParagraphs(
 ): string[] {
   const paragraphs: string[] = [];
   container.find('p').each((_, element) => {
-    const text = $(element)
-      .text()
-      .replace(/^[\u3000\s]+|[\u3000\s]+$/g, '');
+    const cleanedEl = $(element).clone();
+    cleanedEl.find('script, style, noscript, iframe, template').remove();
+    const text = cleanedEl.text().replace(/^[\u3000\s]+|[\u3000\s]+$/g, '');
     if (!text) return;
     if (noisePatterns.some((pattern) => pattern.test(text))) return;
     paragraphs.push(text);

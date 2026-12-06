@@ -51,6 +51,9 @@
     <small v-if="availableModels.length > 0" class="text-moon/60 text-xs block mt-1">
       {{ t('aiUi.availableCount', { count: availableModels.length }) }}
     </small>
+    <small v-else-if="!managed && modelOptions.length > 0" class="text-moon/60 text-xs block mt-1">
+      {{ t('aiUi.catalogSuggestionsCount', { count: modelOptions.length }) }}
+    </small>
   </div>
 </template>
 

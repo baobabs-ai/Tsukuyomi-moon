@@ -57,7 +57,11 @@ function managedErrorResponse(
   extra?: Record<string, unknown>,
   extraHeaders?: Record<string, string>,
 ): Response {
-  return jsonResponse({ code, message, error: { code, message, type: errorType }, ...extra }, status, extraHeaders);
+  return jsonResponse(
+    { code, message, error: { code, message, type: errorType }, ...extra },
+    status,
+    extraHeaders,
+  );
 }
 
 function extractChunkErrorMessage(chunk: ParsedSseChunk): string | null {
@@ -77,7 +81,9 @@ function toOptionalNumber(value: unknown): number | null {
   return typeof value === 'number' ? value : null;
 }
 
-function buildUsageMetadata(state: StreamAccountingState & { costUsd: number }): Record<string, unknown> {
+function buildUsageMetadata(
+  state: StreamAccountingState & { costUsd: number },
+): Record<string, unknown> {
   return {
     ...(state.generationId ? { generationId: state.generationId } : {}),
     openrouterCostUsd: state.costUsd,
@@ -175,7 +181,11 @@ async function handleNonStreamingResponse(params: {
   } else if (discoveredGenId) {
     ctx.waitUntil(ledger.attachGenerationId(holdId, discoveredGenId));
   } else if (!state.generationId) {
-    await ledger.settleHold({ holdId, actualMicro: 0, metadata: { reason: 'non_stream_no_usage' } });
+    await ledger.settleHold({
+      holdId,
+      actualMicro: 0,
+      metadata: { reason: 'non_stream_no_usage' },
+    });
   }
 
   return new Response(rawText, {
@@ -361,12 +371,16 @@ async function logOpenRouterError(upstream: Response, model: string): Promise<vo
   let code: unknown;
   let param: unknown;
   let provider: unknown;
+  let limitSource: unknown;
+  let reason: unknown;
   if (body.ok) {
     try {
       const error = JSON.parse(new TextDecoder().decode(body.bytes))?.error;
       code = error?.code;
       param = error?.param;
       provider = error?.metadata?.provider_name;
+      limitSource = error?.metadata?.limit_source;
+      reason = error?.metadata?.reason;
     } catch {
       /* Some providers return plain text. */
     }
@@ -375,7 +389,8 @@ async function logOpenRouterError(upstream: Response, model: string): Promise<vo
   const requestId = upstream.headers.get('x-request-id') ?? upstream.headers.get('cf-ray');
   const safeCode =
     typeof code === 'number' ||
-    (typeof code === 'string' && ['invalid_request_error', 'rate_limit_exceeded', 'model_not_found'].includes(code));
+    (typeof code === 'string' &&
+      ['invalid_request_error', 'rate_limit_exceeded', 'model_not_found'].includes(code));
   const safeParam =
     typeof param === 'string' &&
     [
@@ -393,14 +408,32 @@ async function logOpenRouterError(upstream: Response, model: string): Promise<vo
       'Anthropic',
       'OpenAI',
       'Azure',
+      'DeepInfra',
+      'Fireworks',
+      'Together',
       'SiliconFlow',
     ].includes(provider);
+  const safeLimitSource =
+    typeof limitSource === 'string' &&
+    ['openrouter_credits', 'openrouter_key_limit', 'openrouter_in_flight_budget'].includes(
+      limitSource,
+    );
+  const safeReason =
+    typeof reason === 'string' &&
+    [
+      'in_flight_budget_exhausted',
+      'weight_exceeds_budget',
+      'no_endpoints_found',
+      'insufficient_credits',
+    ].includes(reason);
   console.error('[managed-ai] OpenRouter request failed', {
     model,
     status: upstream.status,
     code: safeCode ? code : undefined,
     param: safeParam ? param : undefined,
     provider: safeProvider ? provider : undefined,
+    limitSource: safeLimitSource ? limitSource : undefined,
+    reason: safeReason ? reason : undefined,
     requestId: requestId && /^[a-z0-9_-]{1,100}$/i.test(requestId) ? requestId : undefined,
   });
 }

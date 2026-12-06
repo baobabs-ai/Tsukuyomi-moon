@@ -88,6 +88,33 @@ export async function lookupModelLimits(
   return { contextWindow, ...(maxOutput ? { maxOutput } : {}) };
 }
 
+const NON_CHAT_CATALOG_MODEL_RE =
+  /(?:^~|embedding|whisper|tts|image|imagen|veo|sora|dall-e|audio|realtime|transcribe|moderation|computer-use|deep-research|search-preview|codex-mini|babbage|davinci|omni-moderation)/i;
+
+/**
+ * 列出指定提供商与基础地址对应的打包目录文本/对话模型 ID，供 BYOK 配置在未填写密钥前下拉预览。
+ */
+export async function listCatalogModelsForProvider(
+  provider: AIModel['provider'],
+  baseUrl?: string | null,
+  catalog?: LimitsCatalog,
+): Promise<string[]> {
+  const source = catalog ?? (await loadCatalog());
+  const providerKey = providerFor({ provider, model: '', ...(baseUrl ? { baseUrl } : {}) });
+  if (!providerKey) return [];
+  const models = source[providerKey];
+  if (!models) return [];
+  return Object.entries(models)
+    .filter(
+      ([id, entry]) =>
+        !NON_CHAT_CATALOG_MODEL_RE.test(id) &&
+        positiveLimit(entry[0]) !== undefined &&
+        positiveLimit(entry[1]) !== undefined,
+    )
+    .map(([id]) => id)
+    .sort((a, b) => a.localeCompare(b));
+}
+
 export async function resolveModelLimits(
   model: ModelLimitsInput,
   catalog?: LimitsCatalog,

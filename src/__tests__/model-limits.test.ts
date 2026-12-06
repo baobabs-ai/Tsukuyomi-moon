@@ -174,3 +174,39 @@ it('目录匹配识别思考等级后缀，但不改变实际模型标识', asyn
   });
   expect(model.model).toBe('vendor/gpt-6-sol(high)');
 });
+
+describe('按提供商与端点列出打包目录候选模型', () => {
+  it('返回各主流提供商的聊天模型，排除嵌入/图片/别名，未知自定义地址返回空列表', async () => {
+    const { listCatalogModelsForProvider } = await import('../services/ai/model-limits/resolve');
+    const openaiModels = await listCatalogModelsForProvider('openai', '');
+    expect(openaiModels).toContain('gpt-4.1');
+    expect(openaiModels).toContain('gpt-4.1-mini');
+    expect(openaiModels.some((id) => id.includes('embedding') || id.includes('whisper'))).toBe(
+      false,
+    );
+
+    const claudeModels = await listCatalogModelsForProvider('anthropic', '');
+    expect(claudeModels).toContain('claude-sonnet-4-6');
+    expect(claudeModels).toContain('claude-opus-4-6');
+
+    const geminiModels = await listCatalogModelsForProvider('gemini', '');
+    expect(geminiModels).toContain('gemini-2.5-flash');
+    expect(geminiModels.some((id) => id.includes('tts') || id.includes('image'))).toBe(false);
+
+    const openrouterModels = await listCatalogModelsForProvider(
+      'openai',
+      'https://openrouter.ai/api/v1',
+    );
+    expect(openrouterModels).toContain('anthropic/claude-sonnet-4.6');
+    expect(openrouterModels.some((id) => id.startsWith('~'))).toBe(false);
+
+    const deepseekModels = await listCatalogModelsForProvider(
+      'openai',
+      'https://api.deepseek.com/v1',
+    );
+    expect(deepseekModels).toContain('deepseek-v4-flash');
+
+    const customModels = await listCatalogModelsForProvider('openai', 'https://fixture.test/v1');
+    expect(customModels).toEqual([]);
+  });
+});

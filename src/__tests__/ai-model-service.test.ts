@@ -50,6 +50,25 @@ describe('AIModelService', () => {
       model: 'google/gemini-4-hydrogen',
     });
     expect(await db.get('ai-models', byok.id)).toEqual(byok);
+
+    const oldDeepSeekManaged = createDefaultManagedAIModel({
+      id: 'old-ds',
+      name: 'DeepSeek V3',
+      modelId: 'deepseek/deepseek-chat-v3-0324',
+    });
+    const oldDeepSeekByok = {
+      ...oldDeepSeekManaged,
+      id: 'own-ds',
+      apiKey: 'local-ds-key',
+      baseUrl: 'https://openrouter.ai/api/v1',
+    };
+    await db.put('ai-models', oldDeepSeekManaged);
+    await db.put('ai-models', oldDeepSeekByok);
+    expect(await aiModelService.getModel(oldDeepSeekManaged.id)).toEqual({
+      ...oldDeepSeekManaged,
+      model: 'deepseek/deepseek-v4.1-flash',
+    });
+    expect(await aiModelService.getModel(oldDeepSeekByok.id)).toEqual(oldDeepSeekByok);
   });
 
   it('should save a model', async () => {

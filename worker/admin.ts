@@ -1,11 +1,7 @@
 import { errorResponse, jsonResponse, parseJsonBody, parseJsonObject } from './http';
 import { runScheduledMaintenance } from './maintenance';
 import { handleAdminPublishRoute } from './publish';
-import {
-  deleteUserCloudLibrary,
-  FREE_INACTIVITY_TTL_MS,
-  resolveUserQuotaBytes,
-} from './sync';
+import { deleteUserCloudLibrary, FREE_INACTIVITY_TTL_MS, resolveUserQuotaBytes } from './sync';
 import type { D1Database, PublicUser, WorkerEnv } from './types';
 
 const R2_FREE_TIER_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB
@@ -23,6 +19,8 @@ interface AdminUserQueryRow {
   last_active_at: number;
   disabled_at: number | null;
   quota_bytes: number | null;
+  trial_claimed_at: number | null;
+  has_topup: number | null;
   last_synced_at: number | null;
   entry_count: number | null;
   committed_bytes: number | null;
@@ -133,7 +131,12 @@ async function handleListUsers(url: URL, env: WorkerEnv): Promise<Response> {
   const countRow = await (rawQuery ? countStmt.bind(like) : countStmt).first<{ total: number }>();
 
   const listQuery = `
-    SELECT u.id, u.email, u.display_name, u.plan, u.created_at, u.last_active_at, u.disabled_at, u.quota_bytes,
+    SELECT u.id, u.email, u.display_name, u.plan, u.created_at, u.last_active_at, u.disabled_at,
+           u.quota_bytes, u.trial_claimed_at,
+           EXISTS (
+             SELECT 1 FROM payments p
+             WHERE p.user_id = u.id AND p.kind = 'topup' AND p.status IN ('paid', 'partially_refunded')
+           ) AS has_topup,
            m.last_synced_at, m.entry_count, m.total_bytes AS committed_bytes,
            pb.pending_bytes
     FROM users u
@@ -167,6 +170,8 @@ async function handleListUsers(url: URL, env: WorkerEnv): Promise<Response> {
     quotaBytes: row.quota_bytes === null ? null : Number(row.quota_bytes),
     effectiveQuotaBytes: resolveUserQuotaBytes(env, row.plan, row.quota_bytes),
     disabledAt: row.disabled_at === null ? null : Number(row.disabled_at),
+    trialClaimedAt: row.trial_claimed_at === null ? null : Number(row.trial_claimed_at),
+    hasTopUp: Number(row.has_topup ?? 0) === 1,
   }));
 
   return jsonResponse({ users, total: Number(countRow?.total ?? 0), limit, offset });
@@ -197,7 +202,11 @@ function parseUserPatch(
     } else {
       return {
         ok: false,
-        response: errorResponse(400, 'INVALID_QUOTA', 'quotaBytes must be a non-negative integer or null.'),
+        response: errorResponse(
+          400,
+          'INVALID_QUOTA',
+          'quotaBytes must be a non-negative integer or null.',
+        ),
       };
     }
   }

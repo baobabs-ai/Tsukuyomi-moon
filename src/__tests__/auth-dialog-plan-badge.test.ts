@@ -70,7 +70,9 @@ describe('AuthDialog plan badge', () => {
   });
 
   it.each([
-    ['free', 'en-US', 'Free (BYOK)'],
+    ['free', 'en-US', 'Free'],
+    ['free', 'zh-CN', '免费版'],
+    ['free', 'zh-TW', '免費版'],
     ['reader', 'en-US', 'Reader'],
     ['pro', 'en-US', 'Pro'],
     ['reader', 'zh-CN', '阅读版'],
@@ -83,11 +85,9 @@ describe('AuthDialog plan badge', () => {
       await mountDialog(plan, locale);
       const dialogText = document.querySelector('.p-dialog')?.textContent ?? '';
       expect(dialogText).toContain(expected);
-      if (plan !== 'free') {
-        expect(dialogText).not.toContain('Free (BYOK)');
-        expect(dialogText).not.toContain('免费版（自带密钥）');
-        expect(dialogText).not.toContain('免費版（自帶金鑰）');
-      }
+      expect(dialogText).not.toContain('Free (BYOK)');
+      expect(dialogText).not.toContain('免费版（自带密钥）');
+      expect(dialogText).not.toContain('免費版（自帶金鑰）');
     },
   );
 });
