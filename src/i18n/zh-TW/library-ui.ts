@@ -3,6 +3,8 @@ export default {
     navigation: '導覽',
     mainNav: '主導覽',
     home: '首頁',
+    privacyPolicy: '隱私權政策',
+    termsOfService: '服務條款',
     library: '書庫',
     booksList: '書籍列表',
     aiImport: 'AI 匯入',

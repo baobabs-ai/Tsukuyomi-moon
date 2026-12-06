@@ -3,6 +3,8 @@ export default {
     navigation: 'Navigation',
     mainNav: 'Main navigation',
     home: 'Home',
+    privacyPolicy: 'Privacy Policy',
+    termsOfService: 'Terms of Service',
     library: 'Library',
     booksList: 'Books',
     aiImport: 'AI import',
