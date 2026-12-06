@@ -25,6 +25,10 @@ Copy your personal invite link from **Billing & Credits** (`/billing`):
 - When a friend signs up through your link and makes their first paid **Reader or Pro subscription** or **single top-up of $15 or more**, both of you earn **non-expiring top-up credits**: **+1,500 credits** for you and **+750 credits** for your friend.
 - Rewards vest automatically after a **14-day vesting period** once the payment settles without refund or dispute.
 
+## How does Managed AI handle several readers at once? {#faq-managed-queue}
+
+Managed AI gives each reader a turn. The default is two active model requests per reader and four across the site. Each model call in a whole-book translation gets its own turn. Credits are reserved when a request starts. If the queue is full or a model is busy, try again shortly. BYOK uses your own provider and its limits.
+
 ## Why is translating Chapter 1 or using Gemini Flash slow? {#faq-translation-speed}
 
 Two settings strongly affect how long a chapter takes to translate:

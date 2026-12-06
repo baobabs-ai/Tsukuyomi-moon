@@ -157,6 +157,19 @@ Set these secrets via `npx wrangler secret put <NAME>` (or Cloudflare Dashboard 
 | `GITHUB_PUBLISH_TOKEN`            | Fine-grained GitHub PAT (`Contents: write`, `Pull requests: write` on `baobabs-ai/saltstories`) | Admin-only "Publish to Salted Fish Stories" PR pipeline |
 | `ADMIN_EMAILS` / `ADMIN_USER_IDS` | Comma-separated owner emails / user IDs                                                         | `/admin` dashboard & `/api/admin/publish/*`             |
 
+### Managed AI concurrency
+
+The `ManagedQueue` Durable Object schedules calls to the shared OpenRouter account. Set
+`MANAGED_AI_MAX_CONCURRENT` (default 4) and `MANAGED_AI_MAX_PER_READER` (default 2) as optional
+Worker variables to tune capacity. Each accepts an integer from 1 through 32. Readers take turns,
+with FIFO order among their eligible calls. BYOK goes directly through the reader’s provider.
+
+A request can wait up to 60 seconds before receiving HTTP 429 with `Retry-After`. Up to six requests
+per reader and 48 overall can wait. Streaming calls hold a slot until completion or cancellation.
+Active leases expire after 90 seconds if the Worker stops renewing them. A single provider call has
+a 15-minute deadline. Upstream 429s pause new admissions for that model according to `Retry-After`
+(up to 24 hours, with a three-second fallback). Waiting for a slot reserves no reader credits.
+
 ### 4. Stripe Webhook & Portal Configuration
 
 1. In Stripe Dashboard → **Developers → Webhooks**, add endpoint `https://app.saltedfishstories.com/api/webhooks/stripe` subscribing to:

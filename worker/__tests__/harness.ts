@@ -4,6 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { CreditLedgerCore } from '../credit-ledger';
+import { ManagedQueue } from '../managed-queue';
+import type { DurableObjectState } from 'cloudflare:workers';
 import type {
   CreditLedgerNamespace,
   D1Database,
@@ -294,10 +296,31 @@ export function createTestEnv(): {
   const creditLedger = createSqliteCreditLedgerNamespace(() => env);
   env.CREDIT_LEDGER = creditLedger;
 
+  const queueStorage = createSqliteDoStorage();
+  const state: DurableObjectState = {
+    storage: queueStorage.storage,
+    id: { name: 'openrouter', toString: () => 'openrouter', equals: () => false },
+    blockConcurrencyWhile: (callback) => callback(),
+    waitUntil: (promise) => {
+      void promise;
+    },
+  };
+  const queue = new ManagedQueue(state, env);
+  const queueRpc = {
+    enter: (reader: string, ticket: string, model: string) =>
+      Promise.resolve(queue.enter(reader, ticket, model)),
+    claim: (ticket: string) => Promise.resolve(queue.claim(ticket)),
+    renew: (ticket: string) => Promise.resolve(queue.renew(ticket)),
+    leave: (ticket: string, cooldownUntil?: number) =>
+      Promise.resolve(queue.leave(ticket, cooldownUntil)),
+  };
+  env.MANAGED_QUEUE = { getByName: () => queueRpc };
+
   // Ensure per-user in-memory DO SQLite instances close when sqlite.close() runs in afterEach.
   const origClose = sqlite.close.bind(sqlite);
   sqlite.close = () => {
     creditLedger.closeAll();
+    queueStorage.close();
     origClose();
   };
 
