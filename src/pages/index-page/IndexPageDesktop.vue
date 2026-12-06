@@ -138,6 +138,7 @@ const quickActions = computed(() => [
         </div>
       </section>
     </div>
+    <slot />
   </div>
 </template>
 

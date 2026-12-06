@@ -128,6 +128,7 @@ const ctx = injectIndexPage();
         <span>{{ i18nT('libraryUi.loadingData') }}</span>
       </div>
     </div>
+    <slot />
   </div>
 </template>
 

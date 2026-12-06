@@ -3,6 +3,8 @@ export default {
     navigation: '导航',
     mainNav: '主导航',
     home: '首页',
+    privacyPolicy: '隐私政策',
+    termsOfService: '服务条款',
     library: '书库',
     booksList: '书籍列表',
     aiImport: 'AI 导入',

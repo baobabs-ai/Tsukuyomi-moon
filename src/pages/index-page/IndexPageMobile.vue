@@ -203,6 +203,7 @@ const greetingSub = computed(() =>
       />
       <span>{{ i18nT('libraryUi.loadingData') }}</span>
     </div>
+    <slot />
   </div>
 </template>
 
