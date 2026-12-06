@@ -23,6 +23,7 @@ import { useModelConfiguration } from 'src/composables/ai-page/useModelConfigura
 import { modelRejectsTemperature } from 'src/services/ai/core/temperature-support';
 import { isGeminiFlashModel } from 'src/services/ai/core/model-config';
 import { isManagedAiBaseUrl } from 'src/services/ai/core/managed-ai';
+import { listCatalogModelsForProvider } from 'src/services/ai/model-limits/resolve';
 const { t } = useI18n();
 
 const props = withDefaults(
@@ -51,17 +52,30 @@ const aiConfig = ref<{
   maxOutputTokens?: number;
 } | null>(null);
 
-// 可用模型列表
+// 可用模型列表（来自接口实时拉取）与打包目录候选列表（BYOK 未填密钥时的兜底）
 const availableModels = ref<ModelInfo[]>([]);
+const catalogModels = ref<ModelInfo[]>([]);
 const isLoadingModels = ref(false);
+
+const toModelOption = (model: ModelInfo) => ({
+  label: model.displayName || model.name || model.id,
+  value: model.id,
+  model,
+});
 
 // 模型选项（用于 Dropdown）
 const modelOptions = computed(() => {
-  return availableModels.value.map((model) => ({
-    label: model.displayName || model.name || model.id,
-    value: model.id,
-    model: model,
-  }));
+  const managed = isManagedAiBaseUrl(formData.value.baseUrl);
+  if (managed) {
+    const options = availableModels.value.map(toModelOption);
+    const currentId = formData.value.model?.trim();
+    if (currentId && !options.some((opt) => opt.value === currentId)) {
+      options.unshift(toModelOption({ id: currentId, name: currentId, displayName: currentId }));
+    }
+    return options;
+  }
+  const source = availableModels.value.length > 0 ? availableModels.value : catalogModels.value;
+  return source.map(toModelOption);
 });
 
 const createEmptyAIModelForm = (): AIModelFormData => ({
@@ -398,6 +412,26 @@ watch(
     }, 500);
     onCleanup(() => clearTimeout(timeoutId));
   },
+);
+
+let catalogLoadToken = 0;
+watch(
+  [() => props.visible, () => formData.value.provider, () => formData.value.baseUrl],
+  async ([visible, provider, baseUrl]) => {
+    const token = ++catalogLoadToken;
+    if (!visible || !provider || isManagedAiBaseUrl(baseUrl)) {
+      catalogModels.value = [];
+      return;
+    }
+    try {
+      const ids = await listCatalogModelsForProvider(provider as AIProvider, baseUrl);
+      if (token !== catalogLoadToken) return;
+      catalogModels.value = ids.map((id) => ({ id, name: id, displayName: id }));
+    } catch {
+      if (token === catalogLoadToken) catalogModels.value = [];
+    }
+  },
+  { immediate: true },
 );
 
 // 合并单个任务的默认配置，确保 enabled / temperature 字段完整

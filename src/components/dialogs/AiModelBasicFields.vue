@@ -132,6 +132,23 @@
         class="w-full"
         :class="{ 'p-invalid': formErrors.baseUrl }"
       />
+      <div v-if="formData.provider === 'openai'" class="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <span class="text-xs text-moon/60">{{ t('aiUi.quickFillUrl') }}</span>
+        <button
+          v-for="preset in OPENAI_BASE_URL_PRESETS"
+          :key="preset.url"
+          type="button"
+          class="rounded-md border px-2 py-0.5 text-xs transition-colors"
+          :class="
+            isActivePreset(preset.url)
+              ? 'border-accent-400/70 bg-accent-400/15 text-accent-300'
+              : 'border-white/15 bg-white/5 text-moon/80 hover:border-white/30 hover:bg-white/10'
+          "
+          @click="applyBaseUrlPreset(preset.url)"
+        >
+          {{ preset.label }}
+        </button>
+      </div>
       <small v-if="formErrors.baseUrl" class="p-error block mt-1">{{
         t(formErrors.baseUrl)
       }}</small>
@@ -161,10 +178,28 @@ defineProps<{
 const { formData, formErrors, idPrefix } = inject(AI_MODEL_FORM_KEY)!;
 const managed = computed(() => isManagedAiBaseUrl(formData.value.baseUrl));
 
+const OPENAI_BASE_URL_PRESETS: ReadonlyArray<{ label: string; url: string }> = [
+  { label: 'OpenAI', url: 'https://api.openai.com/v1' },
+  { label: 'OpenRouter', url: 'https://openrouter.ai/api/v1' },
+  { label: 'DeepSeek', url: 'https://api.deepseek.com/v1' },
+  { label: 'Moonshot', url: 'https://api.moonshot.ai/v1' },
+  { label: 'Moonshot CN', url: 'https://api.moonshot.cn/v1' },
+];
+
+const normalizeUrl = (url?: string): string => (url ?? '').trim().replace(/\/+$/, '').toLowerCase();
+const isActivePreset = (url: string): boolean =>
+  normalizeUrl(formData.value.baseUrl) === normalizeUrl(url);
+const applyBaseUrlPreset = (url: string): void => {
+  formData.value.baseUrl = url;
+  if (formErrors.value.baseUrl) {
+    delete formErrors.value.baseUrl;
+  }
+};
+
 // 提供商选项
-const providerOptions = [
-  { label: 'OpenAI', value: 'openai' as AIProvider },
+const providerOptions = computed(() => [
+  { label: t('aiUi.openaiCompatible'), value: 'openai' as AIProvider },
   { label: 'Gemini', value: 'gemini' as AIProvider },
   { label: 'Anthropic (Claude)', value: 'anthropic' as AIProvider },
-];
+]);
 </script>

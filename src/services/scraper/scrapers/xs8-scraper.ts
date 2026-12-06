@@ -17,7 +17,7 @@ import {
 } from '../core/chinese-novel-helpers';
 
 const XS8_EXCLUDED_TAGS = new Set(['VIP', '签约', '免费', '连载', '已完结', '完结']);
-const XS8_NOISE_PATTERNS: readonly RegExp[] = [/言情小说吧/, /www\.xs8\.cn/i];
+const XS8_NOISE_PATTERNS: readonly RegExp[] = [/言情小说吧/, /www\.xs8\.cn/i, /\bwindow\.fkp\b/i];
 
 function isXs8ExternalRedirectPage($: cheerio.CheerioAPI, url: string): boolean {
   if (/\/bqx\/[A-Za-z0-9_-]+/i.test(url)) return true;

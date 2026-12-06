@@ -178,13 +178,16 @@ function createAIPageContext() {
     ];
   };
 
+  const isTaskEligible = (model: AIModel, task: TaskKey): boolean =>
+    model.isDefault[task]?.enabled === true || isManagedModel(model);
+
   // 纯函数：仅读取当前绑定的任务路由，不做清理副作用（否则会在 render 期间触发 store 写入）。
   // 失效的绑定由下方的 pruneInvalidTaskRoutings()（onMounted + watch aiModels）异步清理。
   const getTaskRoutingSelectValue = (task: TaskKey): string => {
     const explicitModelId = settingsStore.getTaskDefaultModelId(task);
     if (!explicitModelId) return AUTO_TASK_ROUTING_VALUE;
     const model = aiModelsStore.getModelById(explicitModelId);
-    if (model && model.enabled && model.isDefault[task]?.enabled) {
+    if (model && model.enabled && isTaskEligible(model, task)) {
       return explicitModelId;
     }
     return AUTO_TASK_ROUTING_VALUE;
@@ -205,7 +208,7 @@ function createAIPageContext() {
       const model = aiModelsStore.getModelById(explicitModelId);
       // 同步会先应用设置再逐个载入模型；尚未到达的模型不能当作用户取消选择。
       if (!model) continue;
-      if (model?.enabled && model.isDefault[task]?.enabled) continue;
+      if (model.enabled && isTaskEligible(model, task)) continue;
       try {
         await settingsStore.setTaskDefaultModelId(task, null);
       } catch (error) {

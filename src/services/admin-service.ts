@@ -26,6 +26,8 @@ export interface AdminUserRow {
   quotaBytes: number | null;
   effectiveQuotaBytes: number;
   disabledAt: number | null;
+  trialClaimedAt?: number | null;
+  hasTopUp?: boolean;
 }
 
 export interface AdminUsersResponse {
@@ -76,12 +78,14 @@ export class AdminService {
     return adminFetch<AdminOverview>('/api/admin/overview');
   }
 
-  static listUsers(params: {
-    q?: string;
-    sort?: AdminUserSort;
-    limit?: number;
-    offset?: number;
-  } = {}): Promise<AdminUsersResponse> {
+  static listUsers(
+    params: {
+      q?: string;
+      sort?: AdminUserSort;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): Promise<AdminUsersResponse> {
     const search = new URLSearchParams();
     if (params.q?.trim()) search.set('q', params.q.trim());
     if (params.sort) search.set('sort', params.sort);
@@ -102,10 +106,9 @@ export class AdminService {
   }
 
   static async clearUserLibrary(userId: string): Promise<void> {
-    await adminFetch<{ ok: boolean }>(
-      `/api/admin/users/${encodeURIComponent(userId)}/library`,
-      { method: 'DELETE' },
-    );
+    await adminFetch<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}/library`, {
+      method: 'DELETE',
+    });
   }
 
   static runMaintenance(): Promise<AdminMaintenanceResult> {

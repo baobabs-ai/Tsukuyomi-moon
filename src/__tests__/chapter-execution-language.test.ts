@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import ToastService from 'primevue/toastservice';
 import { useBooksStore } from '../stores/books';
 import { useAIModelsStore } from '../stores/ai-models';
+import { useSettingsStore } from '../stores/settings';
 import { useChapterTranslation } from '../composables/book-details/useChapterTranslation';
 import { AIServiceFactory } from '../services/ai/ai-service-factory';
 import { BookService } from '../services/book-service';
@@ -178,6 +179,9 @@ describe('章节操作执行语言', () => {
         assistant: enabled,
       },
     };
+    const settings = useSettingsStore();
+    await settings.loadSettings();
+    await settings.setTranslationWorkflowMode('deep');
     useAIModelsStore().models = [model];
     const paragraph: Paragraph = {
       id: '11111111',

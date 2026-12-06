@@ -4,11 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultManagedAIModel } from '../../src/services/ai/core/managed-ai';
 import { resolveModelLimits } from '../../src/services/ai/model-limits/resolve';
 import { handleWorkerRequest } from '../index';
-import {
-  createStripeClient,
-  STRIPE_API_VERSION,
-  verifyStripeWebhookEvent,
-} from '../stripe-client';
+import { createStripeClient, STRIPE_API_VERSION, verifyStripeWebhookEvent } from '../stripe-client';
 import type { R2Bucket, WalletSnapshot, WorkerEnv, WorkerExecutionContext } from '../types';
 import { apiRequest, createTestEnv, extractSessionCookie } from './harness';
 
@@ -89,10 +85,13 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       expect(missingToken.json.code).toBe('TURNSTILE_FAILED');
 
       vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-        new Response(JSON.stringify({ success: false, 'error-codes': ['invalid-input-response'] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
+        new Response(
+          JSON.stringify({ success: false, 'error-codes': ['invalid-input-response'] }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        ),
       );
       const badToken = await registerUser('bot@example.com', { turnstileToken: 'bad-token' });
       expect(badToken.res.status).toBe(403);
@@ -137,7 +136,10 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       expect(aliasDup.res.status).toBe(201);
       expect(aliasDup.json.trialGranted).toBe(false);
       const aliasBal = (await (
-        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: aliasDup.cookie }), env)
+        await handleWorkerRequest(
+          apiRequest('/api/billing/balance', { cookie: aliasDup.cookie }),
+          env,
+        )
       ).json()) as WalletSnapshot;
       expect(aliasBal.starterBalanceMicro).toBe(0);
 
@@ -150,7 +152,10 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       expect(thirdOnIp.res.status).toBe(201);
       expect(thirdOnIp.json.trialGranted).toBe(false);
       const thirdBal = (await (
-        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: thirdOnIp.cookie }), env)
+        await handleWorkerRequest(
+          apiRequest('/api/billing/balance', { cookie: thirdOnIp.cookie }),
+          env,
+        )
       ).json()) as WalletSnapshot;
       expect(thirdBal.starterBalanceMicro).toBe(0);
 
@@ -164,7 +169,10 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
     it('attributes valid referral codes on register and Google OAuth while rejecting self-referrals', async () => {
       const referrer = await registerUser('Alice.Smith@gmail.com', { ip: '198.51.100.1' });
       const refBal = (await (
-        await handleWorkerRequest(apiRequest('/api/billing/balance', { cookie: referrer.cookie }), env)
+        await handleWorkerRequest(
+          apiRequest('/api/billing/balance', { cookie: referrer.cookie }),
+          env,
+        )
       ).json()) as { referralCode: string };
       const code = refBal.referralCode;
       expect(code).toBeTruthy();
@@ -190,7 +198,11 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
         .prepare(
           'SELECT referrer_user_id, referee_user_id, status FROM referrals WHERE referee_user_id = ?',
         )
-        .get(friend.userId) as { referrer_user_id: string; referee_user_id: string; status: string };
+        .get(friend.userId) as {
+        referrer_user_id: string;
+        referee_user_id: string;
+        status: string;
+      };
       expect(refRow).toEqual({
         referrer_user_id: referrer.userId,
         referee_user_id: friend.userId,
@@ -206,7 +218,9 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       );
       expect(startRes.status).toBe(302);
       const state = new URL(startRes.headers.get('location')!).searchParams.get('state')!;
-      const binding = /sf_oauth_binding=([^;]+)/.exec(startRes.headers.get('set-cookie') ?? '')![1]!;
+      const binding = /sf_oauth_binding=([^;]+)/.exec(
+        startRes.headers.get('set-cookie') ?? '',
+      )![1]!;
 
       vi.spyOn(globalThis, 'fetch')
         .mockResolvedValueOnce(
@@ -240,7 +254,9 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
       expect(googleBal.trialClaimedAt).not.toBeNull();
 
       const googleUser = sqlite
-        .prepare('SELECT id, email_verified_at, referred_by_user_id FROM users WHERE google_sub = ?')
+        .prepare(
+          'SELECT id, email_verified_at, referred_by_user_id FROM users WHERE google_sub = ?',
+        )
         .get('google-ref-sub-1') as {
         id: string;
         email_verified_at: number | null;
@@ -851,6 +867,109 @@ describe('Wave 2 PR 2.1 Billing Ledger, OpenRouter Managed Proxy & Turnstile Sta
         (fetchSpy.mock.calls[0]![1] as RequestInit).body as string,
       ) as Record<string, unknown>;
       expect(sentBody2.reasoning_effort).toBeUndefined();
+    });
+
+    it('replaces provisional-only DeepSeek V3 0324 with DeepSeek V4.1 Flash and logs safe OpenRouter metadata on 402', async () => {
+      const modelsRes = await handleWorkerRequest(apiRequest('/api/managed-ai/v1/models'), env);
+      expect(modelsRes.status).toBe(200);
+      const modelsPayload = (await modelsRes.json()) as {
+        data: Array<{
+          id: string;
+          name: string;
+          starterEligible: boolean;
+          supportsReasoning: boolean;
+        }>;
+      };
+      expect(
+        modelsPayload.data.find((m) => m.id === 'deepseek/deepseek-chat-v3-0324'),
+      ).toBeUndefined();
+      expect(modelsPayload.data).toContainEqual(
+        expect.objectContaining({
+          id: 'deepseek/deepseek-v4.1-flash',
+          name: 'DeepSeek V4.1 Flash',
+          starterEligible: true,
+        }),
+      );
+
+      const user = await registerUser('deepseek-migrate@example.com', { ip: '198.51.100.88' });
+      const { ctx, flush } = createAwaitableCtx();
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'gen-ds-v41',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'ok' } }],
+            usage: { prompt_tokens: 12, completion_tokens: 4, cost: 0.0005 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const res = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'deepseek/deepseek-chat-v3-0324',
+            stream: false,
+            messages: [{ role: 'user', content: 'Translate' }],
+          },
+        }),
+        env,
+        ctx,
+      );
+      expect(res.status).toBe(200);
+      const sentBody = JSON.parse(
+        (fetchSpy.mock.calls[0]![1] as RequestInit).body as string,
+      ) as Record<string, unknown>;
+      expect(sentBody.model).toBe('deepseek/deepseek-v4.1-flash');
+      await flush();
+
+      // Upstream 402 with OpenRouter limit_source / reason metadata logs allowlisted values only
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      fetchSpy.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 402,
+              message: 'SECRET_PROMPT_ECHO should never be logged',
+              metadata: {
+                limit_source: 'openrouter_credits',
+                reason: 'weight_exceeds_budget',
+              },
+            },
+          }),
+          {
+            status: 402,
+            headers: { 'content-type': 'application/json', 'x-request-id': 'req-402-1' },
+          },
+        ),
+      );
+      const errRes = await handleWorkerRequest(
+        apiRequest('/api/managed-ai/v1/chat/completions', {
+          method: 'POST',
+          cookie: user.cookie,
+          body: {
+            model: 'deepseek/deepseek-v4.1-flash',
+            stream: false,
+            messages: [{ role: 'user', content: 'Hi' }],
+          },
+        }),
+        env,
+        ctx,
+      );
+      expect(errRes.status).toBe(503);
+      await flush();
+      expect(errSpy).toHaveBeenCalledWith(
+        '[managed-ai] OpenRouter request failed',
+        expect.objectContaining({
+          model: 'deepseek/deepseek-v4.1-flash',
+          status: 402,
+          code: 402,
+          limitSource: 'openrouter_credits',
+          reason: 'weight_exceeds_budget',
+          requestId: 'req-402-1',
+        }),
+      );
+      expect(JSON.stringify(errSpy.mock.calls)).not.toContain('SECRET_PROMPT_ECHO');
     });
   });
 

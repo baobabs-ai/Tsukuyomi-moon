@@ -56,7 +56,15 @@
               <div class="text-moon/55">{{ row.email }}</div>
             </td>
             <td class="py-2.5 px-3">
-              <Tag :value="t(getPlanLabelKey(row.plan))" severity="secondary" />
+              <div class="flex flex-wrap items-center gap-1">
+                <Tag :value="t(getPlanLabelKey(row.plan))" severity="secondary" />
+                <Tag v-if="row.hasTopUp" :value="t('authUi.admin.badgeTopUp')" severity="success" />
+                <Tag
+                  v-else-if="row.plan === 'free' && row.trialClaimedAt"
+                  :value="t('authUi.admin.badgeStarterTrial')"
+                  severity="info"
+                />
+              </div>
             </td>
             <td class="py-2.5 px-3 min-w-[160px]">
               <div class="tabular-nums text-moon/85 mb-1">

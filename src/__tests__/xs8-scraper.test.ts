@@ -122,4 +122,22 @@ describe('Xs8Scraper', () => {
     expect(caught).toBeInstanceOf(LocalizedError);
     expect((caught as LocalizedError).code).toBe('SCRAPER_VIP_CHAPTER');
   });
+
+  it('strips inline script tags and window.fkp anti-scraping payloads inside chapter paragraphs', () => {
+    const htmlWithScripts = `
+      <html><body>
+        <div class="read-content">
+          <p>黄酒入喉，甘甜醇香。<script>window.fkp = "abc123";</script></p>
+          <p><script>window.fkp = "d2luZG93Lm9ua2V5Zm9jdXM="; </script></p>
+          <p>   window.fkp = "raw-leak";   </p>
+          <p>深夜的原平县，零零散散几处地方亮着灯火。<style>.ad{display:none}</style></p>
+        </div>
+      </body></html>
+    `;
+    const parsed = scraper.parseChapterSnapshot(htmlWithScripts);
+    expect(parsed.paragraphs).toEqual([
+      '黄酒入喉，甘甜醇香。',
+      '深夜的原平县，零零散散几处地方亮着灯火。',
+    ]);
+  });
 });

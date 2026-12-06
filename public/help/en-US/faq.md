@@ -13,7 +13,7 @@ Salted Fish Translator supports both **Managed AI Credits** (zero API setup) and
 
 Visit **Billing & Credits** (`/billing`) to manage subscriptions or one-time credit packs:
 
-- **Free (BYOK):** $0 — 100 free starter credits, 50 MiB private cloud sync, unlimited BYOK.
+- **Free:** $0 — 100 free starter credits, pay-as-you-go top-ups, 50 MiB private cloud sync, and unlimited BYOK.
 - **Reader ($9.99 / month):** **6,000 monthly credits** (~400 chapters in Fast Mode), **250 MiB** private cloud sync, and access to both Fast & Deep Mode models.
 - **Pro ($19.99 / month):** **13,000 monthly credits** (~860 chapters in Fast Mode), **1 GiB** private cloud sync, and full model access.
 - **Non-Expiring Top-Up Packs:** **$5 (3,200 credits)**, **$15 (10,000 credits, +4% bonus)**, and **$30 (21,000 credits, +9% bonus)**. Top-up credits **never expire** and are only spent after your monthly subscription credits run out.
@@ -34,7 +34,7 @@ Two settings strongly affect how long a chapter takes to translate:
    - **Deep (Planning & auto-glossary)** runs a multi-turn agent that pauses in a **Planning** phase to look up context and create character/terminology/memory entries before translating, followed by a **Review** pass. On **Chapter 1** of a brand-new book (when no characters or terms exist yet), Deep mode can spend several minutes cataloging the cast before paragraph 1 appears. You can switch between Fast and Deep anytime under **Settings → General → Translation mode**.
 
 2. **Gemini Flash thinking level:**
-   - Newer **Gemini Flash** models (such as `gemini-2.5-flash` and `gemini-3-flash`) enable extended internal reasoning by default when **Thinking level** is left on *Default (follow model)*.
+   - Newer **Gemini Flash** models (such as `gemini-2.5-flash` and `gemini-3-flash`) enable extended internal reasoning by default when **Thinking level** is left on _Default (follow model)_.
    - For faster chapter translation, open **AI Models**, edit your Gemini Flash model, and set **Thinking level** to **Low** or **Off / lowest**. Fast mode also automatically lowers unset/default Gemini Flash thinking to **Low**.
 
 ## Where are my novels, translations, and API keys stored? {#faq-storage-sync}

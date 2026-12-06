@@ -92,14 +92,20 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
   }
 
   function commit(cookie: string, body: Record<string, unknown>) {
-    return handleWorkerRequest(apiRequest('/api/sync/commit', { method: 'PUT', cookie, body }), env);
+    return handleWorkerRequest(
+      apiRequest('/api/sync/commit', { method: 'PUT', cookie, body }),
+      env,
+    );
   }
 
   function manifestOf(entries: Record<string, string>) {
     return {
       schemaVersion: 5,
       entries: Object.fromEntries(
-        Object.entries(entries).map(([k, hash]) => [k, { hash, lastEdited: '2026-04-01T00:00:00Z' }]),
+        Object.entries(entries).map(([k, hash]) => [
+          k,
+          { hash, lastEdited: '2026-04-01T00:00:00Z' },
+        ]),
       ),
     };
   }
@@ -264,16 +270,20 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
         .prepare('SELECT user_id FROM sync_manifests WHERE user_id = ?')
         .get(staleFree.userId);
       expect(staleManifest).toBeUndefined();
-      expect([...r2.store.keys()].filter((k) => k.startsWith(`users/${staleFree.userId}/`))).toEqual(
-        [],
-      );
+      expect(
+        [...r2.store.keys()].filter((k) => k.startsWith(`users/${staleFree.userId}/`)),
+      ).toEqual([]);
 
       // Active free user and stale paid user still have their cloud libraries
       expect(
-        sqlite.prepare('SELECT user_id FROM sync_manifests WHERE user_id = ?').get(activeFree.userId),
+        sqlite
+          .prepare('SELECT user_id FROM sync_manifests WHERE user_id = ?')
+          .get(activeFree.userId),
       ).toBeTruthy();
       expect(
-        sqlite.prepare('SELECT user_id FROM sync_manifests WHERE user_id = ?').get(stalePaid.userId),
+        sqlite
+          .prepare('SELECT user_id FROM sync_manifests WHERE user_id = ?')
+          .get(stalePaid.userId),
       ).toBeTruthy();
     });
   });
@@ -456,7 +466,12 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
       expect(listText).not.toContain(secretTitle);
       const listData = JSON.parse(listText) as {
         total: number;
-        users: Array<{ id: string; email: string; committedBytes: number; effectiveQuotaBytes: number }>;
+        users: Array<{
+          id: string;
+          email: string;
+          committedBytes: number;
+          effectiveQuotaBytes: number;
+        }>;
       };
       expect(listData.total).toBe(3);
       expect(listData.users[0]?.email).toBe('alice@example.com');
@@ -466,7 +481,10 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
         apiRequest('/api/admin/users?q=bob&sort=created', { cookie: owner.cookie }),
         env,
       );
-      const searchData = (await searchRes.json()) as { total: number; users: Array<{ email: string }> };
+      const searchData = (await searchRes.json()) as {
+        total: number;
+        users: Array<{ email: string }>;
+      };
       expect(searchData.total).toBe(1);
       expect(searchData.users[0]?.email).toBe('bob@example.com');
 
@@ -561,7 +579,9 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
         env,
       );
       expect(clearAlice.status).toBe(200);
-      expect([...r2.store.keys()].filter((k) => k.startsWith(`users/${alice.userId}/`))).toEqual([]);
+      expect([...r2.store.keys()].filter((k) => k.startsWith(`users/${alice.userId}/`))).toEqual(
+        [],
+      );
 
       // Run maintenance on demand
       const maintRes = await handleWorkerRequest(
@@ -589,9 +609,9 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
       expect(actions).toContain('update_user');
       expect(actions).toContain('clear_user_library');
       expect(actions).toContain('run_maintenance');
-      expect(auditBody.logs.every((entry) => entry.adminEmail === 'owner@saltedfishstories.com')).toBe(
-        true,
-      );
+      expect(
+        auditBody.logs.every((entry) => entry.adminEmail === 'owner@saltedfishstories.com'),
+      ).toBe(true);
     });
 
     it('handles quota reset, synced sorting, invalid patch payloads, and 404 targets cleanly', async () => {
@@ -676,16 +696,24 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
         apiRequest(`/api/admin/users?q=${encodeURIComponent('alice_1')}`, { cookie: owner.cookie }),
         env,
       );
-      const underData = (await underRes.json()) as { total: number; users: Array<{ email: string }> };
+      const underData = (await underRes.json()) as {
+        total: number;
+        users: Array<{ email: string }>;
+      };
       expect(underData.total).toBe(1);
       expect(underData.users.map((u) => u.email)).toEqual(['alice_1@example.com']);
 
       // `\` matches literal backslash in display name
       const slashRes = await handleWorkerRequest(
-        apiRequest(`/api/admin/users?q=${encodeURIComponent('slash\\user')}`, { cookie: owner.cookie }),
+        apiRequest(`/api/admin/users?q=${encodeURIComponent('slash\\user')}`, {
+          cookie: owner.cookie,
+        }),
         env,
       );
-      const slashData = (await slashRes.json()) as { total: number; users: Array<{ email: string }> };
+      const slashData = (await slashRes.json()) as {
+        total: number;
+        users: Array<{ email: string }>;
+      };
       expect(slashData.total).toBe(1);
       expect(slashData.users.map((u) => u.email)).toEqual(['bob%promo@example.com']);
 
@@ -708,6 +736,44 @@ describe('Wave 1 Storage Quotas, Inactivity Expiry, and Owner Admin Portal', () 
       const corruptEntry = auditData.logs.find((log) => log.id === 'corrupt-log-1');
       expect(corruptEntry).toBeDefined();
       expect(corruptEntry?.details).toEqual({});
+    });
+
+    it('reports trialClaimedAt and hasTopUp status for admin user plan badges', async () => {
+      const owner = await signInGoogleUser('owner@saltedfishstories.com', 'google-owner-sub-4');
+      const trialOnly = await registerUser('trial-only@example.com', 'Trial Only');
+      const topupBuyer = await registerUser('topup-buyer@example.com', 'Topup Buyer');
+      const refundedBuyer = await registerUser('refunded-buyer@example.com', 'Refunded Buyer');
+
+      const now = Date.now();
+      sqlite
+        .prepare('UPDATE users SET trial_claimed_at = ? WHERE id = ?')
+        .run(now - 5_000, trialOnly.userId);
+      sqlite
+        .prepare(
+          `INSERT INTO payments (id, user_id, kind, amount_cents, amount_refunded_cents, credits_micro, status, created_at, updated_at)
+           VALUES ('pay-topup-1', ?, 'topup', 500, 0, 3200000, 'paid', ?, ?)`,
+        )
+        .run(topupBuyer.userId, now, now);
+      sqlite
+        .prepare(
+          `INSERT INTO payments (id, user_id, kind, amount_cents, amount_refunded_cents, credits_micro, status, created_at, updated_at)
+           VALUES ('pay-topup-refunded', ?, 'topup', 500, 500, 3200000, 'refunded', ?, ?)`,
+        )
+        .run(refundedBuyer.userId, now, now);
+
+      const res = await handleWorkerRequest(
+        apiRequest('/api/admin/users?limit=20', { cookie: owner.cookie }),
+        env,
+      );
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as {
+        users: Array<{ email: string; trialClaimedAt: number | null; hasTopUp: boolean }>;
+      };
+      const byEmail = new Map(data.users.map((u) => [u.email, u]));
+      expect(byEmail.get('trial-only@example.com')?.trialClaimedAt).toBe(now - 5_000);
+      expect(byEmail.get('trial-only@example.com')?.hasTopUp).toBe(false);
+      expect(byEmail.get('topup-buyer@example.com')?.hasTopUp).toBe(true);
+      expect(byEmail.get('refunded-buyer@example.com')?.hasTopUp).toBe(false);
     });
   });
 });
