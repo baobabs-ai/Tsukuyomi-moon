@@ -392,6 +392,33 @@ describe('深度检查与失效状态', () => {
     expect(signal?.aborted).toBe(true);
   });
 
+  it('paginates a large catalog while selection and confirmation cover the whole book', async () => {
+    const entries = Array.from({ length: 1663 }, (_, i) => ({
+      url: NCODE + (i + 1) + '/',
+      title: String(i + 1),
+      target: { newTitle: '正文' },
+      groupKey: 'all',
+    }));
+    const session = fakeSession(changeset({ new: entries, updated: [] }));
+    vi.spyOn(BookSyncService, 'openSession').mockResolvedValue(session as never);
+    await mount();
+    const rows = () => host.querySelectorAll<HTMLInputElement>('.ncg-list input[type=checkbox]');
+    expect(rows()).toHaveLength(50);
+    expect(rows()[0]?.dataset.url).toBe(entries[0]!.url);
+    button('下一页').click();
+    await flush();
+    expect(rows()[0]?.dataset.url).toBe(entries[50]!.url);
+    button('应用').click();
+    await flush();
+    expect(document.body.querySelector('[data-testid="bsw-confirm"]')?.textContent).toContain('1663');
+    button('先下载 10 章').click();
+    await flush();
+    expect(session.apply).toHaveBeenCalledWith(
+      expect.objectContaining({ urls: entries.map((entry) => entry.url) }),
+      expect.objectContaining({ firstChaptersOnly: true }),
+    );
+  });
+
   it('应用期间确认弹窗显示抓取进度与 Firecrawl 章数，写入阶段另有提示', async () => {
     const session = fakeSession();
     let report!: (completed: number, total: number, via: number) => void;

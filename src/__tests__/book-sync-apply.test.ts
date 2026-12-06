@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, it, mock, spyOn } from 'bun:test';
 import { expect, vi } from 'vitest';
 import './setup';
 import { BookSyncService } from '../services/book-sync/book-sync-service';
+import { BookSyncReplay } from '../services/book-sync/replay';
 import { BookExecutionGuard } from '../services/book-execution-guard';
 import { bookCommitBus } from '../services/book-commit-notifications';
 import { LibraryPersistence } from '../services/library-persistence';
@@ -185,6 +186,52 @@ describe('同步受保护应用', () => {
     expect((await db.get('book-revisions', 'book'))?.revision).toBe(1);
     expect((await db.get('books', 'book'))?.volumes?.[0]?.chapters).toHaveLength(1);
   });
+  it('opens a 1,663-chapter catalog after ten downloads and preserves later selections for updates', async () => {
+    const fetch = pages(1663);
+    const value = await BookSyncService.openSession({
+      target: { newFrom: syncRoot },
+      recipe: syncRecipe,
+    });
+    const catalog = (await value.quickCheck()).new.map((entry) => entry.url);
+    const excluded = catalog[2]!;
+    const selected = catalog.filter((url) => url !== excluded);
+    const result = await value.apply({ urls: [...selected].reverse() }, { firstChaptersOnly: true });
+
+    expect(result.appliedUrls).toEqual(selected.slice(0, 10));
+    expect(fetch).toHaveBeenCalledTimes(11); // one catalog and ten chapters
+    const reopened = await BookSyncService.openSession({ target: { bookId: result.bookId } });
+    const remaining = await reopened.quickCheck();
+    expect(remaining.new.map((entry) => entry.url)).toEqual(selected.slice(10));
+    expect(remaining.skipped.map((entry) => entry.url)).toEqual([excluded]);
+    const continued = await reopened.apply({ urls: [selected[10]!] });
+    expect(continued.appliedUrls).toEqual([selected[10]]);
+    await reopened.undo();
+    expect(reopened.changeset.new.map((entry) => entry.url)).toContain(selected[10]);
+  });
+  it('saves a full 1,663-chapter selection in catalog order in a single revision', async () => {
+    pages(1663);
+    const bodies = spyOn(BookSyncReplay.prototype, 'fetchChapter').mockImplementation((entry) =>
+      Promise.resolve({ ok: true, paragraphs: [entry.title], viaFirecrawl: false }),
+    );
+    const value = await BookSyncService.openSession({
+      target: { newFrom: syncRoot },
+      recipe: syncRecipe,
+    });
+    const urls = (await value.quickCheck()).new.map((entry) => entry.url);
+    const result = await value.apply({ urls });
+    expect(result).toMatchObject({ status: 'success', revision: 1, failed: [] });
+    expect(result.appliedUrls).toEqual(urls);
+    expect(bodies).toHaveBeenCalledTimes(1663);
+    const read = await ImportLibraryReader.readBook(result.bookId, { chapterIds: [] });
+    if (read.kind !== 'loaded') throw new Error('Book missing after full import');
+    const chapters = read.book.volumes?.[0]?.chapters ?? [];
+    expect(chapters.map((chapter) => chapter.webUrl)).toEqual(urls);
+    expect(await ImportLibraryReader.readChapter(chapters[1662]!.id)).toMatchObject({
+      kind: 'loaded',
+      content: [{ text: '第1663话' }],
+    });
+  }, 30_000);
+
   it('只导前 50 话创建书籍，未选章节进入跳过列表并返回封面', async () => {
     pages(100);
     const value = await BookSyncService.openSession({

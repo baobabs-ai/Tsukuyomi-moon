@@ -27,7 +27,11 @@ Copy your personal invite link from **Billing & Credits** (`/billing`):
 
 ## How does Managed AI handle several readers at once? {#faq-managed-queue}
 
-Managed AI gives each reader a turn. The default is two active model requests per reader and four across the site. Each model call in a whole-book translation gets its own turn. Credits are reserved when a request starts. If the queue is full or a model is busy, try again shortly. BYOK uses your own provider and its limits.
+Managed AI gives each reader a turn. Up to 64 Managed requests can run across the site at once, with two per reader by default. More readers can wait for a turn. Each model call in a whole-book translation gets its own turn. Credits are reserved when a request starts. If the queue is full or a model is busy, try again shortly. BYOK uses your own provider and its limits.
+
+## How can I start reading a long web novel sooner? {#faq-large-web-import}
+
+At book creation, **Start with 10 chapters** downloads the first ten selected chapters in source order. Open **Check for updates** in the book to download more. Choose **Download** with the full count to save the entire selection. The scraper spaces requests to each website, and each uncached chapter normally needs its own request.
 
 ## Why is translating Chapter 1 or using Gemini Flash slow? {#faq-translation-speed}
 

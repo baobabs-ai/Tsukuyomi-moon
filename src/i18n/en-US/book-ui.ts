@@ -148,6 +148,10 @@ export default {
         'Clear {count} translation version (paragraphs revised at the source) | Clear {count} translation versions (paragraphs revised at the source)',
       confirmNoClear: 'Existing translations will not be cleared',
       confirmNewVolume: 'New volume “{title}”',
+      confirmCreateNote: 'The book opens after the selected chapters download. You can undo the import during this session.',
+      startWithChaptersHint: 'To open the book sooner, start with {count} chapters. Use “Check for updates” in the book to download the rest.',
+      startWithChapters: 'Start with {count} chapters',
+      downloadSelected: 'Download {count} chapter | Download {count} chapters',
       confirmNote:
         'Applying writes to the book once no other task is using it; you can undo it during this session.',
       reviewAgain: 'Review again',
