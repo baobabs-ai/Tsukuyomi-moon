@@ -38,7 +38,6 @@
           {{
             t('authUi.credits.availableSummary', {
               credits: formattedTotalCredits,
-              chapters: creditsStore.estimatedChaptersRemaining,
             })
           }}
         </div>
@@ -104,11 +103,9 @@ import { formatCredits } from 'src/services/billing-service';
 const props = withDefaults(
   defineProps<{
     chipClass?: string;
-    compact?: boolean;
   }>(),
   {
     chipClass: 'system-bar-chip dsk-chip',
-    compact: false,
   },
 );
 
@@ -154,13 +151,7 @@ const pillToneClass = computed(() => {
 
 const pillLabel = computed(() => {
   if (creditsStore.isFrozen) return t('authUi.credits.pillFrozen');
-  if (props.compact || creditsStore.totalAvailableCredits <= 0) {
-    return t('authUi.credits.pillShort', { credits: formattedTotalCredits.value });
-  }
-  return t('authUi.credits.pillWithChapters', {
-    credits: formattedTotalCredits.value,
-    chapters: creditsStore.estimatedChaptersRemaining,
-  });
+  return t('authUi.credits.pillShort', { credits: formattedTotalCredits.value });
 });
 
 const ariaLabel = computed(() =>

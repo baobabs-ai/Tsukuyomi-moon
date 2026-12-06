@@ -14,8 +14,8 @@ Salted Fish Translator supports both **Managed AI Credits** (zero API setup) and
 Visit **Billing & Credits** (`/billing`) to manage subscriptions or one-time credit packs:
 
 - **Free:** $0 — 100 free starter credits, pay-as-you-go top-ups, 50 MiB private cloud sync, and unlimited BYOK.
-- **Reader ($9.99 / month):** **6,000 monthly credits** (~400 chapters in Fast Mode), **250 MiB** private cloud sync, and access to both Fast & Deep Mode models.
-- **Pro ($19.99 / month):** **13,000 monthly credits** (~860 chapters in Fast Mode), **1 GiB** private cloud sync, and full model access.
+- **Reader ($9.99 / month):** **6,000 monthly credits**, **250 MiB** private cloud sync, and access to both Fast & Deep Mode models.
+- **Pro ($19.99 / month):** **13,000 monthly credits**, **1 GiB** private cloud sync, and full model access.
 - **Non-Expiring Top-Up Packs:** **$5 (3,200 credits)**, **$15 (10,000 credits, +4% bonus)**, and **$30 (21,000 credits, +9% bonus)**. Top-up credits **never expire** and are only spent after your monthly subscription credits run out.
 
 ## How do Referral Rewards work? {#faq-referrals}

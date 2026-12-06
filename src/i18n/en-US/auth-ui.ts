@@ -98,15 +98,13 @@ export default {
       turnstileFailed: 'Human verification failed. Please complete the check and try again.',
       turnstileRequired: 'Please complete the human verification check before creating an account.',
     },
-    starterTrialNote:
-      'Includes 100 free starter credits (~5+ chapters in Fast Mode) — no credit card required.',
+    starterTrialNote: 'Includes 100 free starter credits — no credit card required.',
     credits: {
       pillAria: 'Managed AI credits: {credits} credits remaining',
       pillShort: '{credits} cr',
-      pillWithChapters: '{credits} cr · ~{chapters} ch',
       pillFrozen: 'Credits paused',
       popoverTitle: 'Managed AI credits',
-      availableSummary: '{credits} credits available (~{chapters} chapters in Fast Mode)',
+      availableSummary: '{credits} credits available',
       starterBucket: 'Starter credits (Fast Mode)',
       monthlyBucket: 'Monthly subscription credits',
       monthlyExpires: 'Resets / expires {date}',
@@ -271,7 +269,7 @@ export default {
       loadError: 'Could not load billing summary: {detail}',
       signedOutTitle: 'Sign in to manage credits & plans',
       signedOutDescription:
-        'Create a free account to claim 100 starter credits (~5+ chapters in Fast Mode), subscribe for monthly Managed AI credits, or top up anytime.',
+        'Create a free account to claim 100 starter credits, subscribe for monthly Managed AI credits, or top up anytime.',
       signInCta: 'Sign in',
       registerCta: 'Create free account',
       checkoutSuccessSubscription: 'Subscription activated! Your monthly credits are ready.',
@@ -290,7 +288,6 @@ export default {
       balanceTopUpHint: 'Never expires · spent after monthly credits',
       balanceStarter: 'Starter trial credits',
       balanceStarterHint: 'Valid on Fast Mode starter models',
-      balanceChapters: '~{chapters} chapters remaining (Fast Mode)',
       plansTitle: 'Subscription plans',
       plansSubtitle:
         'Switch or cancel anytime via Stripe Customer Portal. Top-up credits are always kept.',
@@ -299,7 +296,7 @@ export default {
       planFreeCredits: '100 free starter credits + pay-as-you-go top-ups',
       planFreeStorage: '50 MiB private cloud sync',
       planFreeFeature: 'Unlimited BYOK (OpenAI-compatible, Gemini, Anthropic)',
-      planMonthlyCredits: '{credits} monthly credits (~{chapters} chapters)',
+      planMonthlyCredits: '{credits} monthly credits',
       planStorage: '{quota} private cloud sync',
       planAllModels: 'Access to Fast & Deep Mode models',
       perMonth: '/ month',
@@ -312,7 +309,6 @@ export default {
       topUpsSubtitle:
         'One-time credit packs never expire and are only used after your monthly credits run out.',
       topUpBonus: '+{percent}% bonus',
-      topUpChapters: '~{chapters} chapters (Fast Mode)',
       buyPack: 'Buy pack',
       referralsTitle: 'Invite friends & earn credits',
       referralsSubtitle:

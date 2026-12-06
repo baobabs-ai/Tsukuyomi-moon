@@ -3,7 +3,6 @@ import { createPinia, setActivePinia } from 'pinia';
 import './setup';
 import {
   BillingService,
-  estimateChaptersFromMicro,
   formatCredits,
   microToCredits,
   type WalletSnapshot,
@@ -35,14 +34,12 @@ describe('BillingService, useCreditsStore & managed preset auto-seeding', () => 
     vi.restoreAllMocks();
   });
 
-  it('formats microcredits into integer credits and chapter estimates accurately', () => {
+  it('formats microcredits into integer credits accurately', () => {
     expect(microToCredits(0)).toBe(0);
     expect(microToCredits(-5000)).toBe(0);
     expect(microToCredits(100_000)).toBe(100);
     expect(microToCredits(6_000_000)).toBe(6000);
     expect(formatCredits(100_000)).toBe('100');
-    expect(estimateChaptersFromMicro(100_000)).toBe(6);
-    expect(estimateChaptersFromMicro(0)).toBe(0);
   });
 
   it('fetches wallet balance, ledger, and managed models from Worker APIs with credentials', async () => {
@@ -123,7 +120,6 @@ describe('BillingService, useCreditsStore & managed preset auto-seeding', () => 
     expect(creditsStore.monthlyCredits).toBe(6000);
     expect(creditsStore.topupCredits).toBe(3200);
     expect(creditsStore.starterCredits).toBe(100);
-    expect(creditsStore.estimatedChaptersRemaining).toBe(Math.floor(9250 / 15));
     expect(creditsStore.hasStarterOnlyCredits).toBe(false);
 
     creditsStore.handleBillingError({

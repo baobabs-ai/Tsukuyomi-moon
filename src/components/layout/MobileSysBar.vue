@@ -92,7 +92,7 @@ const openHelp = () => {
         <i class="pi pi-cloud" aria-hidden="true" />
       </button>
 
-      <CreditsPill chip-class="tsm-sys-chip" compact />
+      <CreditsPill chip-class="tsm-sys-chip" />
       <AccountChip chip-class="tsm-sys-chip" compact />
 
       <div class="tsm-sys-sep" />
