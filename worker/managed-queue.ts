@@ -5,12 +5,12 @@ const MAX_WAIT_MS = 60_000;
 const OFFER_MS = 10_000;
 const MAX_RUN_MS = 15 * 60_000;
 const MANAGED_LEASE_MS = 90_000;
-const MAX_WAITING = 48;
+const WAITING_PER_SLOT = 8;
 const MAX_WAITING_PER_READER = 6;
 
-function concurrency(raw: string | undefined, fallback: number): number {
+function concurrency(raw: string | undefined, fallback: number, maximum: number): number {
   const n = Number(raw);
-  return Number.isInteger(n) && n >= 1 && n <= 32 ? n : fallback;
+  return Number.isInteger(n) && n >= 1 && n <= maximum ? n : fallback;
 }
 
 /** One coordinator per Managed provider account. Only tickets pass through this object. */
@@ -20,12 +20,15 @@ export class ManagedQueue extends DurableObject<WorkerEnv> {
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
-    this.slots = concurrency(env.MANAGED_AI_MAX_CONCURRENT, 4);
-    this.readerSlots = Math.min(this.slots, concurrency(env.MANAGED_AI_MAX_PER_READER, 2));
+    this.slots = concurrency(env.MANAGED_AI_MAX_CONCURRENT, 64, 256);
+    this.readerSlots = Math.min(this.slots, concurrency(env.MANAGED_AI_MAX_PER_READER, 2, 32));
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS tickets (
       ticket TEXT PRIMARY KEY, reader TEXT NOT NULL, model TEXT NOT NULL, turn INTEGER NOT NULL,
       state TEXT NOT NULL, deadline INTEGER NOT NULL, expires INTEGER NOT NULL
     )`);
+    ctx.storage.sql.exec(
+      'CREATE INDEX IF NOT EXISTS tickets_reader_state_turn ON tickets(reader, state, turn)',
+    );
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS cooldowns (model TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)',
     );
@@ -45,12 +48,13 @@ export class ManagedQueue extends DurableObject<WorkerEnv> {
     for (let slot = used; slot < this.slots; slot++) {
       const next = sql
         .exec<{ ticket: string; reader: string }>(
-          `SELECT t.ticket, t.reader,
-          (SELECT COUNT(*) FROM tickets a WHERE a.reader = t.reader AND a.state != 'waiting') AS active
-        FROM tickets t WHERE t.state = 'waiting'
+          `WITH active AS (
+          SELECT reader, COUNT(*) AS n FROM tickets WHERE state != 'waiting' GROUP BY reader
+        )
+        SELECT t.ticket, t.reader FROM tickets t LEFT JOIN active a ON a.reader = t.reader
+        WHERE t.state = 'waiting' AND COALESCE(a.n, 0) < ?
           AND NOT EXISTS (SELECT 1 FROM cooldowns c WHERE c.model = t.model)
-          AND active < ?
-        ORDER BY active, t.turn, t.rowid LIMIT 1`,
+        ORDER BY COALESCE(a.n, 0), t.turn, t.rowid LIMIT 1`,
           this.readerSlots,
         )
         .toArray()[0];
@@ -108,7 +112,10 @@ export class ManagedQueue extends DurableObject<WorkerEnv> {
             reader,
           )
           .one();
-        if (count.total >= MAX_WAITING || count.own >= MAX_WAITING_PER_READER)
+        if (
+          count.total >= Math.max(48, this.slots * WAITING_PER_SLOT) ||
+          count.own >= MAX_WAITING_PER_READER
+        )
           return { status: 'busy', retryAfter: 3 };
         sql.exec(
           `INSERT INTO tickets (ticket, reader, model, turn, state, deadline, expires)

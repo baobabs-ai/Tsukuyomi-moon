@@ -6,7 +6,8 @@ import {
   serializeImportError,
 } from 'src/services/import/import-error';
 import { LocalizedError } from 'src/utils/localized-error';
-import type { Novel, Paragraph } from 'src/models/novel';
+import { INITIAL_WEB_IMPORT_CHAPTERS } from 'src/models/book-sync';
+import type { Chapter, Novel, Paragraph } from 'src/models/novel';
 import type {
   BookSyncChangeset,
   BookSyncSelection,
@@ -142,33 +143,35 @@ class BookSyncSession {
     const skipped = this.snapshot
       ? (this.recipe.skippedUrls?.map((e) => e.url) ?? [])
       : [...this.localSkipped];
-    const known = new Set(this.chapters().map((c) => c.webUrl));
+    const known = new Map(this.chapters().map((chapter) => [chapter.webUrl, chapter]));
+    const ignored = new Set(skipped);
+    const pinned = new Set(this.recipe.pinnedUrls);
     this.state = emptyChanges(this.snapshot?.revision ?? null);
     this.state.new = inferNewChapters(this.snapshot?.book, entries, skipped);
-    this.state.skipped = entries.filter((e) => skipped.includes(e.url) && !known.has(e.url));
-    this.state.unchecked = entries
-      .filter(
-        (e) =>
-          known.has(e.url) && !skipped.includes(e.url) && !this.recipe.pinnedUrls?.includes(e.url),
-      )
-      .map((e) => e.url);
-    this.state.dateUnchanged = entries
-      .filter((e) => e.lastUpdated && this.state.unchecked.includes(e.url) && !this.datedNewer(e))
-      .map((e) => e.url);
-    this.state.dateNewer = entries
-      .filter((e) => this.state.unchecked.includes(e.url) && this.datedNewer(e))
-      .map((e) => e.url);
+    for (const entry of entries) {
+      const chapter = known.get(entry.url);
+      if (ignored.has(entry.url)) {
+        if (!chapter) this.state.skipped.push(entry);
+      } else if (chapter && !pinned.has(entry.url)) {
+        this.state.unchecked.push(entry.url);
+        if (entry.lastUpdated) {
+          const dated = this.datedNewer(entry, chapter)
+            ? this.state.dateNewer
+            : this.state.dateUnchanged;
+          dated.push(entry.url);
+        }
+      }
+    }
     this.state.status = 'ready';
   }
 
-  /** 内置站点目录的更新日期比本地新；站点没有日期或通用网页配方时为 false。 */
-  private datedNewer(entry: CatalogEntry): boolean {
+  private datedNewer(entry: CatalogEntry, chapter?: Chapter): boolean {
     if (this.recipe.engine.kind !== 'builtin' || !entry.lastUpdated) return false;
-    const chapter = this.chapters().find((c) => c.webUrl === entry.url);
+    const local = chapter ?? this.chapters().find((c) => c.webUrl === entry.url);
     return (
-      !!chapter &&
+      !!local &&
       ChapterService.shouldUpdateChapter(this.snapshot?.book, {
-        ...chapter,
+        ...local,
         lastUpdated: entry.lastUpdated,
       })
     );
@@ -390,12 +393,20 @@ class BookSyncSession {
     return true;
   }
 
-  private async recompute(): Promise<void> {
+  private async recompute(committed?: { revision: number; urls: Set<string> }): Promise<void> {
     if (!(await this.refreshBook())) return;
     this.classify();
+    // The revision check also covers edits from another tab after the commit.
+    if (committed && this.state.baseRevision === committed.revision) {
+      const pending = (url: string) => !committed.urls.has(url);
+      this.state.checked = this.state.unchecked.filter((url) => committed.urls.has(url));
+      this.state.unchecked = this.state.unchecked.filter(pending);
+      this.state.dateUnchanged = this.state.dateUnchanged.filter(pending);
+      this.state.dateNewer = this.state.dateNewer.filter(pending);
+    }
+    const unchecked = new Set(this.state.unchecked);
     for (const entry of this.catalog!.entries) {
-      if (!this.state.unchecked.includes(entry.url) || !this.cache.has(entry.url)) continue;
-      await this.compare(entry);
+      if (unchecked.has(entry.url) && this.cache.has(entry.url)) await this.compare(entry);
     }
   }
 
@@ -416,11 +427,19 @@ class BookSyncSession {
   private async collectWrites(
     selection: BookSyncSelection,
     onProgress?: SyncProgressListener,
+    initialChapterLimit?: number,
   ): Promise<{ writes: SyncWrite[]; failed: SyncFailure[] }> {
-    const inferred = inferNewChapters(this.snapshot?.book, this.catalog!.entries, []);
+    const inferred = new Map(
+      inferNewChapters(this.snapshot?.book, this.catalog!.entries, []).map((entry) => [
+        entry.url,
+        entry,
+      ]),
+    );
+    const addedByUrl = new Map(this.state.new.map((entry) => [entry.url, entry]));
+    const updatedByUrl = new Map(this.state.updated.map((entry) => [entry.url, entry]));
     const selected = new Set(selection.urls);
-    const entries = this.catalog!.entries.filter((e) => selected.has(e.url));
-    if (entries.length !== selected.size)
+    const selectedEntries = this.catalog!.entries.filter((e) => selected.has(e.url));
+    if (selectedEntries.length !== selected.size)
       throw new BookSyncError(
         'ENTRY_MISSING',
         new LocalizedError(
@@ -428,6 +447,11 @@ class BookSyncSession {
           'aiImportErrors.bookSyncEntryMissingASelectedChapterIsNot',
         ),
       );
+    // Preserve catalog order even when checkboxes were selected in a different order.
+    const entries =
+      initialChapterLimit === undefined
+        ? selectedEntries
+        : selectedEntries.slice(0, initialChapterLimit);
     const ids = new UniqueIdGenerator();
     const writes = new Map<string, SyncWrite>();
     const failed: SyncFailure[] = [];
@@ -440,8 +464,8 @@ class BookSyncSession {
       Array.from({ length: Math.min(3, entries.length) }, async () => {
         while (cursor < entries.length && !fatal && !haltFailure) {
           const entry = entries[cursor++]!;
-          const update = this.state.updated.find((e) => e.url === entry.url);
-          const added = inferred.find((e) => e.url === entry.url);
+          const update = updatedByUrl.get(entry.url);
+          const added = inferred.get(entry.url);
           if (!update && !added) {
             fatal = new BookSyncError(
               'ENTRY_UNCHECKED',
@@ -457,7 +481,7 @@ class BookSyncSession {
             if (fetched.viaFirecrawl) viaFirecrawl++;
             const remote = fetched.paragraphs;
             // 对 skipped 条目使用全目录推断；普通新条目保持界面拿到的 groupKey。
-            const proposed = this.state.new.find((e) => e.url === entry.url) ?? added;
+            const proposed = addedByUrl.get(entry.url) ?? added;
             writes.set(entry.url, {
               entry,
               originalContent: remote.join('\n'),
@@ -526,9 +550,12 @@ class BookSyncSession {
     }
   }
 
-  private async refreshAfterCommit(): Promise<boolean> {
+  private async refreshAfterCommit(committed?: {
+    revision: number;
+    urls: Set<string>;
+  }): Promise<boolean> {
     try {
-      await this.recompute();
+      await this.recompute(committed);
       return this.state.status !== 'invalid';
     } catch (error) {
       this.invalidate(
@@ -543,7 +570,7 @@ class BookSyncSession {
 
   async apply(
     selection: BookSyncSelection,
-    options: { onProgress?: SyncProgressListener } = {},
+    options: { onProgress?: SyncProgressListener; firstChaptersOnly?: boolean } = {},
   ): Promise<BookSyncApplyResult> {
     const selected = structuredClone(selection);
     return this.exclusive(async () => {
@@ -565,7 +592,12 @@ class BookSyncSession {
         );
       const bookId = 'bookId' in this.target ? this.target.bookId : this.newBookId;
       await assertAvailable(bookId);
-      const { writes, failed } = await this.collectWrites(selected, options.onProgress);
+      const creating = !('bookId' in this.target);
+      const { writes, failed } = await this.collectWrites(
+        selected,
+        options.onProgress,
+        creating && options.firstChaptersOnly ? INITIAL_WEB_IMPORT_CHAPTERS : undefined,
+      );
       if (!writes.length) {
         this.recordFailures(failed);
         return {
@@ -576,13 +608,13 @@ class BookSyncSession {
           failed,
         };
       }
-      const creating = !('bookId' in this.target);
+      const selectedUrls = new Set(selected.urls);
       const now = new Date();
       const recipe: BookUpdateRecipe = {
         ...this.recipe,
         recordedAt: this.recipe.recordedAt || now.getTime(),
         skippedUrls: this.catalog.entries
-          .filter((e) => !selected.urls.includes(e.url))
+          .filter((e) => !selectedUrls.has(e.url))
           .map((e) => ({ url: e.url, title: e.title })),
       };
       const newBook: Novel = {
@@ -611,12 +643,17 @@ class BookSyncSession {
       this.before = before;
       this.target = { bookId };
       await notifySyncCommit(before);
-      if (await this.refreshAfterCommit()) this.recordFailures(failed);
+      const appliedUrls = writes.map((write) => write.entry.url);
+      if (
+        await this.refreshAfterCommit({ revision: before.postRevision, urls: new Set(appliedUrls) })
+      ) {
+        this.recordFailures(failed);
+      }
       return {
         bookId,
         revision: before.postRevision,
         status: failed.length ? 'partial' : 'success',
-        appliedUrls: writes.map((w) => w.entry.url),
+        appliedUrls,
         failed,
         ...(creating && newBook.cover ? { cover: newBook.cover } : {}),
       };

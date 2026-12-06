@@ -9,6 +9,7 @@ import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
 import { injectBookSync } from 'src/composables/book-sync/useBookSync';
 import ApplyProgress from './ApplyProgress.vue';
+import { INITIAL_WEB_IMPORT_CHAPTERS } from 'src/models/book-sync';
 
 const { confirm, target, confirmApply, cancelConfirm } = injectBookSync();
 const { t } = useI18n();
@@ -16,6 +17,25 @@ const { t } = useI18n();
 const visible = computed(() => confirm.value.stage !== 'closed');
 const state = computed(() => (confirm.value.stage === 'closed' ? null : confirm.value));
 const creating = computed(() => !!target.value && 'newFrom' in target.value);
+
+const showInitialBatch = computed(
+  () => creating.value && (state.value?.summary.newCount ?? 0) > INITIAL_WEB_IMPORT_CHAPTERS,
+);
+
+const confirming = computed(() => state.value?.stage === 'confirming');
+const note = computed(() => {
+  if (showInitialBatch.value)
+    return t('bookUi.sync.startWithChaptersHint', { count: INITIAL_WEB_IMPORT_CHAPTERS });
+  return t(creating.value ? 'bookUi.sync.confirmCreateNote' : 'bookUi.sync.confirmNote');
+});
+const confirmLabel = computed(() => {
+  const current = state.value;
+  if (current && showInitialBatch.value) {
+    const count = current.summary.newCount;
+    return t('bookUi.sync.downloadSelected', { count }, count);
+  }
+  return t(current?.reconfirm ? 'bookUi.sync.confirmAgain' : 'bookUi.sync.confirm');
+});
 
 function onVisible(value: boolean): void {
   if (!value) cancelConfirm();
@@ -36,7 +56,7 @@ function onVisible(value: boolean): void {
         <i class="pi pi-history" aria-hidden="true" />
         {{ t('bookUi.sync.reconfirmNotice') }}
       </div>
-      <ul class="ac-list">
+      <ul v-if="confirming" class="ac-list">
         <i18n-t keypath="bookUi.sync.confirmNew" tag="li" :plural="state.summary.newCount">
           <template #count>
             <strong>{{ state.summary.newCount }}</strong>
@@ -69,23 +89,26 @@ function onVisible(value: boolean): void {
           {{ t('bookUi.sync.confirmNewVolume', { title }) }}
         </li>
       </ul>
-      <p class="ac-note">{{ t('bookUi.sync.confirmNote') }}</p>
+      <p v-if="confirming" class="ac-note">{{ note }}</p>
       <ApplyProgress v-if="state.stage === 'applying'" />
     </div>
     <template #footer>
-      <Button
-        :label="t('bookUi.sync.reviewAgain')"
-        severity="secondary"
-        text
-        :disabled="state?.stage === 'applying'"
-        @click="cancelConfirm()"
-      />
-      <Button
-        :label="t(state?.reconfirm ? 'bookUi.sync.confirmAgain' : 'bookUi.sync.confirm')"
-        icon="pi pi-check"
-        :loading="state?.stage === 'applying'"
-        @click="confirmApply()"
-      />
+      <template v-if="confirming">
+        <Button
+          :label="t('bookUi.sync.reviewAgain')"
+          severity="secondary"
+          text
+          @click="cancelConfirm()"
+        />
+        <Button
+          v-if="showInitialBatch"
+          :label="t('bookUi.sync.startWithChapters', { count: INITIAL_WEB_IMPORT_CHAPTERS })"
+          severity="secondary"
+          outlined
+          @click="confirmApply(true)"
+        />
+        <Button :label="confirmLabel" icon="pi pi-check" @click="confirmApply()" />
+      </template>
     </template>
   </Dialog>
 </template>

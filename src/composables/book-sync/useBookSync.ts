@@ -12,6 +12,7 @@ import {
   type Ref,
 } from 'vue';
 import { useRouter } from 'vue-router';
+import { INITIAL_WEB_IMPORT_CHAPTERS } from 'src/models/book-sync';
 import type {
   BookSyncApplyResult,
   BookSyncChangeset,
@@ -120,13 +121,13 @@ export interface BookSyncContext {
   recheck: () => Promise<void>;
   startDeepCheck: () => Promise<void>;
   cancelDeepCheck: () => void;
-  toggle: (url: string, on?: boolean) => void;
+  toggle: (urls: string | string[], on?: boolean) => void;
   setUpdatedSelected: (on: boolean) => void;
   setGroupTarget: (groupKey: string, target: SyncVolumeTarget | null) => void;
   setSkipped: (entries: Pick<CatalogEntry, 'url' | 'title'>[], skipped: boolean) => Promise<void>;
   preview: (url: string) => Promise<string[]>;
   requestApply: () => void;
-  confirmApply: () => Promise<void>;
+  confirmApply: (firstChaptersOnly?: boolean) => Promise<void>;
   cancelConfirm: () => void;
   retry: (url: string) => Promise<void>;
   undo: () => Promise<void>;
@@ -359,21 +360,20 @@ function createBookSyncContext(
     deepController?.abort();
   }
 
-  function toggle(url: string, on?: boolean): void {
+  function toggle(urls: string | string[], on?: boolean): void {
     const next = new Set(selected.value);
-    const enable = on ?? !next.has(url);
-    if (enable) next.add(url);
-    else next.delete(url);
+    for (const url of typeof urls === 'string' ? [urls] : urls) {
+      if (on ?? !next.has(url)) next.add(url);
+      else next.delete(url);
+    }
     selected.value = next;
   }
 
   function setUpdatedSelected(on: boolean): void {
-    const next = new Set(selected.value);
-    for (const chapter of changeset.value?.updated ?? []) {
-      if (on) next.add(chapter.url);
-      else next.delete(chapter.url);
-    }
-    selected.value = next;
+    toggle(
+      (changeset.value?.updated ?? []).map((chapter) => chapter.url),
+      on,
+    );
   }
 
   function setGroupTarget(groupKey: string, value: SyncVolumeTarget | null): void {
@@ -418,11 +418,16 @@ function createBookSyncContext(
     if (confirm.value.stage === 'confirming') confirm.value = { stage: 'closed' };
   }
 
-  async function runApply(urls: string[]): Promise<void> {
+  async function runApply(urls: string[], firstChaptersOnly = false): Promise<void> {
     const current = session.value;
     if (!current) return;
     busy.value = true;
-    applyProgress.value = { completed: 0, total: urls.length, viaFirecrawl: 0, waitSeconds: 0 };
+    applyProgress.value = {
+      completed: 0,
+      total: firstChaptersOnly ? Math.min(INITIAL_WEB_IMPORT_CHAPTERS, urls.length) : urls.length,
+      viaFirecrawl: 0,
+      waitSeconds: 0,
+    };
     const stopWait = trackFirecrawlWait((waitSeconds) => {
       if (applyProgress.value) applyProgress.value = { ...applyProgress.value, waitSeconds };
     });
@@ -431,6 +436,7 @@ function createBookSyncContext(
       const result = await current.apply(
         { urls, volumeOverrides: new Map(toRaw(volumeOverrides.value)) },
         {
+          ...(firstChaptersOnly && { firstChaptersOnly }),
           onProgress: (completed, total, viaFirecrawl) => {
             applyProgress.value = {
               completed,
@@ -475,10 +481,13 @@ function createBookSyncContext(
     }
   }
 
-  async function confirmApply(): Promise<void> {
+  async function confirmApply(firstChaptersOnly = false): Promise<void> {
     if (confirm.value.stage !== 'confirming') return;
     confirm.value = { ...confirm.value, stage: 'applying' };
-    await runApply([...selected.value]);
+    await runApply(
+      [...selected.value],
+      firstChaptersOnly && target.value !== null && 'newFrom' in target.value,
+    );
   }
 
   async function retry(url: string): Promise<void> {

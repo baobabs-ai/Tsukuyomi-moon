@@ -160,12 +160,12 @@ Set these secrets via `npx wrangler secret put <NAME>` (or Cloudflare Dashboard 
 ### Managed AI concurrency
 
 The `ManagedQueue` Durable Object schedules calls to the shared OpenRouter account. Set
-`MANAGED_AI_MAX_CONCURRENT` (default 4) and `MANAGED_AI_MAX_PER_READER` (default 2) as optional
-Worker variables to tune capacity. Each accepts an integer from 1 through 32. Readers take turns,
+`MANAGED_AI_MAX_CONCURRENT` (default 64, range 1–256) and `MANAGED_AI_MAX_PER_READER` (default 2, range 1–32) as optional
+Worker variables to tune capacity. Readers take turns,
 with FIFO order among their eligible calls. BYOK goes directly through the reader’s provider.
 
 A request can wait up to 60 seconds before receiving HTTP 429 with `Retry-After`. Up to six requests
-per reader and 48 overall can wait. Streaming calls hold a slot until completion or cancellation.
+per reader can wait. The shared backlog allows eight waiting requests per active slot, with a floor of 48 (512 by default). Streaming calls hold a slot until completion or cancellation.
 Active leases expire after 90 seconds if the Worker stops renewing them. A single provider call has
 a 15-minute deadline. Upstream 429s pause new admissions for that model according to `Retry-After`
 (up to 24 hours, with a three-second fallback). Waiting for a slot reserves no reader credits.

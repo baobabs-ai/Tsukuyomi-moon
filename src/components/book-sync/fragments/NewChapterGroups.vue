@@ -5,6 +5,7 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Button from 'primevue/button';
+import OffsetPaginationBar from 'src/components/common/OffsetPaginationBar.vue';
 import { injectBookSync } from 'src/composables/book-sync/useBookSync';
 import { effectiveTarget, type NewChapterGroup } from 'src/composables/book-sync/book-sync-rules';
 import ChapterPreviewText from './ChapterPreviewText.vue';
@@ -14,10 +15,17 @@ import SelectableChapterRow from './SelectableChapterRow.vue';
 const { changeset, volumeOverrides, working, setSkipped } = injectBookSync();
 const { t } = useI18n();
 
-const groups = computed<NewChapterGroup[]>(() => {
-  const result: NewChapterGroup[] = [];
+const pageSize = 50;
+const page = ref(0);
+const total = computed(() => changeset.value?.new.length ?? 0);
+const offset = computed(
+  () => Math.max(0, Math.min(page.value, Math.ceil(total.value / pageSize) - 1)) * pageSize,
+);
+
+const groups = computed(() => {
+  const result = new Map<string, NewChapterGroup>();
   for (const chapter of changeset.value?.new ?? []) {
-    let group = result.find((entry) => entry.key === chapter.groupKey);
+    let group = result.get(chapter.groupKey);
     if (!group) {
       group = {
         key: chapter.groupKey,
@@ -25,11 +33,22 @@ const groups = computed<NewChapterGroup[]>(() => {
         overridden: volumeOverrides.value.has(chapter.groupKey),
         chapters: [],
       };
-      result.push(group);
+      result.set(group.key, group);
     }
     group.chapters.push(chapter);
   }
   return result;
+});
+
+// Group actions apply to the whole volume, including chapters on other pages.
+const visibleGroups = computed(() => {
+  const visible = new Map<string, NewChapterGroup['chapters']>();
+  for (const chapter of changeset.value?.new.slice(offset.value, offset.value + pageSize) ?? []) {
+    const rows = visible.get(chapter.groupKey);
+    if (rows) rows.push(chapter);
+    else visible.set(chapter.groupKey, [chapter]);
+  }
+  return Array.from(visible, ([key, chapters]) => ({ group: groups.value.get(key)!, chapters }));
 });
 
 const previewing = ref(new Set<string>());
@@ -43,18 +62,18 @@ function togglePreview(url: string): void {
 </script>
 
 <template>
-  <section v-if="groups.length" class="ipl-card">
+  <section v-if="total" class="ipl-card">
     <div class="ipl-card-head">
       <h3 class="ipl-card-title">
         <i class="pi pi-plus-circle" aria-hidden="true" />{{ t('bookUi.sync.newChaptersTitle') }}
         <span class="ipl-count">{{ changeset?.new.length ?? 0 }}</span>
       </h3>
     </div>
-    <div v-for="group in groups" :key="group.key" class="ncg-group">
+    <div v-for="{ group, chapters } in visibleGroups" :key="group.key" class="ncg-group">
       <NewChapterGroupHead :group="group" />
       <ul class="bsw-list ncg-list">
         <SelectableChapterRow
-          v-for="chapter in group.chapters"
+          v-for="chapter in chapters"
           :key="chapter.url"
           :url="chapter.url"
           :title="chapter.title"
@@ -84,6 +103,17 @@ function togglePreview(url: string): void {
         </SelectableChapterRow>
       </ul>
     </div>
+    <OffsetPaginationBar
+      v-if="total > pageSize"
+      :offset="offset"
+      :count="Math.min(pageSize, total - offset)"
+      :total="total"
+      :has-prev="offset > 0"
+      :has-more="offset + pageSize < total"
+      :loading="false"
+      @prev-page="page = offset / pageSize - 1"
+      @next-page="page = offset / pageSize + 1"
+    />
   </section>
 </template>
 

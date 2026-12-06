@@ -37,7 +37,10 @@ function isAllSelected(): boolean {
 
 function toggleGroup(): void {
   const on = !isAllSelected();
-  for (const chapter of props.group.chapters) toggle(chapter.url, on);
+  toggle(
+    props.group.chapters.map((chapter) => chapter.url),
+    on,
+  );
 }
 
 function startEdit(): void {

@@ -3,6 +3,8 @@ import type { ImportExtractionRules, ImportParagraphChange } from './import';
 import type { ImportSourceFilter, ImportTextPattern } from './import-pattern';
 import type { CoverImage, Paragraph } from './novel';
 
+export const INITIAL_WEB_IMPORT_CHAPTERS = 10;
+
 export interface BookUpdateRecipe {
   version: 1;
   engine:
